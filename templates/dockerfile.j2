@@ -1,0 +1,110 @@
+# Smart Docker Wizard Generated Dockerfile
+# PHP Version: {{ php_version }}
+# Base Image: {{ base_image }}
+# Environment: {{ 'Production' if production_mode else 'Development' }}
+
+{% if base_image == 'alpine' %}
+FROM php:{{ php_version }}-fpm-alpine
+{% elif base_image == 'ubuntu' %}
+FROM php:{{ php_version }}-fpm-ubuntu
+{% else %}
+FROM php:{{ php_version }}-fpm-bullseye
+{% endif %}
+
+# Set working directory
+WORKDIR /var/www/html
+
+# Install system dependencies
+{% if base_image == 'alpine' %}
+RUN apk add --no-cache \
+    libpng-dev \
+    libzip-dev \
+    libjpeg-turbo-dev \
+    freetype-dev \
+    zip \
+    unzip \
+    git \
+    curl \
+    {% if db_driver == 'mysql' %}mysql-client{% elif db_driver == 'postgresql' %}postgresql-client{% endif %} \
+    $PHPIZE_DEPS
+{% else %}
+RUN apt-get update && apt-get install -y \
+    libpng-dev \
+    libzip-dev \
+    libjpeg-dev \
+    libfreetype6-dev \
+    zip \
+    unzip \
+    git \
+    curl \
+    {% if db_driver == 'mysql' %}default-mysql-client{% elif db_driver == 'postgresql' %}postgresql-client{% endif %} \
+    $PHPIZE_DEPS \
+    && rm -rf /var/lib/apt/lists/*
+{% endif %}
+
+# Install PHP extensions
+RUN docker-php-ext-configure gd --with-freetype --with-jpeg \
+    && docker-php-ext-install -j$(nproc) \
+    pdo \
+    {% if db_driver == 'mysql' %}pdo_mysql{% elif db_driver == 'postgresql' %}pdo_pgsql{% endif %} \
+    gd \
+    zip \
+    bcmath \
+    mbstring \
+    xml \
+    ctype \
+    tokenizer \
+    curl \
+    opcache
+
+# Optimization: Add Opcache configuration
+RUN { \
+        echo 'opcache.memory_consumption=128'; \
+        echo 'opcache.interned_strings_buffer=8'; \
+        echo 'opcache.max_accelerated_files=10000'; \
+        echo 'opcache.revalidate_freq=2'; \
+        echo 'opcache.fast_shutdown=1'; \
+        echo 'opcache.enable_cli=1'; \
+    } > /usr/local/etc/php/conf.d/opcache-optimized.ini
+
+# Install Redis extension
+RUN pecl install redis \
+    && docker-php-ext-enable redis
+
+# Install Composer
+COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
+
+# Create system user
+{% if base_image == 'alpine' %}
+RUN addgroup -g 1000 dev && adduser -u 1000 -G www-data -D dev \
+    && mkdir -p /home/dev/.composer \
+    && chown -R dev:dev /home/dev
+{% else %}
+RUN useradd -G www-data,root -u 1000 -d /home/dev dev \
+    && mkdir -p /home/dev/.composer \
+    && chown -R dev:dev /home/dev
+{% endif %}
+
+# Copy application files
+COPY . /var/www/html
+
+# Set permissions
+RUN chown -R www-data:www-data /var/www/html \
+    && chmod -R 755 /var/www/html/storage \
+    && chmod -R 755 /var/www/html/bootstrap/cache
+
+# Optimization: Tune PHP-FPM
+RUN sed -i 's/pm.max_children = 5/pm.max_children = 20/g' /usr/local/etc/php-fpm.d/www.conf \
+    && sed -i 's/pm.start_servers = 2/pm.start_servers = 5/g' /usr/local/etc/php-fpm.d/www.conf \
+    && sed -i 's/pm.min_spare_servers = 1/pm.min_spare_servers = 2/g' /usr/local/etc/php-fpm.d/www.conf \
+    && sed -i 's/pm.max_spare_servers = 3/pm.max_spare_servers = 10/g' /usr/local/etc/php-fpm.d/www.conf
+
+# Expose port
+EXPOSE 9000
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=3s --start-period=40s --retries=3 \
+    CMD php-fpm -t || exit 1
+
+# Start PHP-FPM
+CMD ["php-fpm"]

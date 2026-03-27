@@ -1,0 +1,187 @@
+version: '3.8'
+
+services:
+  # Laravel PHP-FPM Application
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      platform: {{ platform }}
+      cache_from:
+        - {{ project_name | default('laravel') }}_app:latest
+    container_name: {{ project_name | default('laravel') }}_app
+    volumes:
+      - .:/var/www/html
+      {% if build_cache %}
+      - composer_cache:/var/www/html/vendor
+      - npm_cache:/root/.npm
+      {% endif %}
+    networks:
+      - {{ project_name | default('laravel') }}_net
+    depends_on:
+      {% if services.db %}
+      - db
+      {% endif %}
+      {% if services.redis %}
+      - redis
+      {% endif %}
+    {% if health_checks %}
+    healthcheck:
+      test: ["CMD", "php-fpm", "-t"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 40s
+    {% endif %}
+    {% if production_mode %}
+    restart: always
+    {% endif %}
+
+  # Nginx Web Server
+  nginx:
+    image: nginx:{% if base_image == 'alpine' %}alpine{% else %}stable{% endif %}
+    container_name: {{ project_name | default('laravel') }}_nginx
+    ports:
+      - "8000:80"
+    volumes:
+      - .:/var/www/html
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf
+    depends_on:
+      - app
+    networks:
+      - {{ project_name | default('laravel') }}_net
+    {% if health_checks %}
+    healthcheck:
+      test: ["CMD", "nginx", "-t"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    {% endif %}
+
+  {% if services.db %}
+  # Database Service
+  db:
+    {% if db_driver == 'postgresql' %}
+    image: postgres:15-{% if base_image == 'alpine' %}alpine{% else %}bullseye{% endif %}
+    environment:
+      POSTGRES_DB: {{ db_name }}
+      POSTGRES_USER: {{ db_user }}
+      POSTGRES_PASSWORD: {{ db_password }}
+    {% elif db_driver == 'sqlite' %}
+    image: alpine:latest
+    command: sleep infinity
+    {% else %}
+    image: mysql:8.0-{% if base_image == 'alpine' %}oracle{% else %}debian{% endif %}
+    environment:
+      MYSQL_DATABASE: {{ db_name }}
+      MYSQL_USER: {{ db_user }}
+      MYSQL_PASSWORD: {{ db_password }}
+      MYSQL_ROOT_PASSWORD: {{ db_password }}
+    {% endif %}
+    container_name: {{ project_name | default('laravel') }}_db
+    {% if db_driver != 'sqlite' %}
+    ports:
+      - "{{ db_port }}:{{ '5432' if db_driver == 'postgresql' else '3306' }}"
+    {% endif %}
+    volumes:
+      {% if persistent_volumes %}
+      - db_data:/var/lib/{% if db_driver == 'postgresql' %}postgresql{% else %}mysql{% endif %}/data
+      {% endif %}
+    networks:
+      - {{ project_name | default('laravel') }}_net
+    {% if health_checks and db_driver != 'sqlite' %}
+    healthcheck:
+      {% if db_driver == 'postgresql' %}
+      test: ["CMD-SHELL", "pg_isready -U {{ db_user }}"]
+      {% else %}
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "{{ db_user }}", "-p{{ db_password }}"]
+      {% endif %}
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 60s
+    {% endif %}
+    {% if production_mode %}
+    restart: always
+    {% endif %}
+  {% endif %}
+
+  {% if services.redis %}
+  # Redis Cache Service
+  redis:
+    image: redis:{% if base_image == 'alpine' %}alpine{% else %}bullseye{% endif %}
+    container_name: {{ project_name | default('laravel') }}_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      {% if persistent_volumes %}
+      - redis_data:/data
+      {% endif %}
+    networks:
+      - {{ project_name | default('laravel') }}_net
+    {% if health_checks %}
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    {% endif %}
+    {% if production_mode %}
+    restart: always
+    {% endif %}
+  {% endif %}
+
+  {% if services.mailpit %}
+  # Mailpit Email Testing
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: {{ project_name | default('laravel') }}_mail
+    ports:
+      - "8025:8025"
+      - "1025:1025"
+    networks:
+      - {{ project_name | default('laravel') }}_net
+    {% if production_mode %}
+    restart: always
+    {% endif %}
+  {% endif %}
+
+  {% if services.meilisearch %}
+  # Meilisearch Service
+  meilisearch:
+    image: getmeili/meilisearch:latest
+    container_name: {{ project_name | default('laravel') }}_meili
+    ports:
+      - "7700:7700"
+    environment:
+      MEILI_NO_ANALYTICS: "true"
+      MEILI_MASTER_KEY: "masterKey123"
+    volumes:
+      {% if persistent_volumes %}
+      - meili_data:/meili_data
+      {% endif %}
+    networks:
+      - {{ project_name | default('laravel') }}_net
+    {% if production_mode %}
+    restart: always
+    {% endif %}
+  {% endif %}
+
+networks:
+  {{ project_name | default('laravel') }}_net:
+    driver: bridge
+
+volumes:
+  {% if persistent_volumes %}
+  db_data:
+  {% if services.redis %}
+  redis_data:
+  {% endif %}
+  {% if services.meilisearch %}
+  meili_data:
+  {% endif %}
+  {% endif %}
+  {% if build_cache %}
+  composer_cache:
+  npm_cache:
+  {% endif %}

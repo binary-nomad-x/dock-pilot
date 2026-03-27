@@ -1,0 +1,122 @@
+# Smart Docker Wizard Generated Makefile
+# Project: {{ project_name }}
+
+.PHONY: help up down build restart logs shell composer artisan migrate test fresh
+
+# Default target
+help:
+	@echo "Smart Docker Wizard - Available Commands"
+	@echo "========================================"
+	@echo "  make up        - Start all containers"
+	@echo "  make down      - Stop all containers"
+	@echo "  make build     - Build Docker images"
+	@echo "  make restart   - Restart all containers"
+	@echo "  make logs      - View container logs"
+	@echo "  make shell     - Open shell in app container"
+	@echo "  make composer  - Run composer command (e.g., make composer install)"
+	@echo "  make artisan   - Run artisan command (e.g., make artisan migrate)"
+	@echo "  make migrate   - Run database migrations"
+	@echo "  make test      - Run PHPUnit tests"
+	@echo "  make fresh     - Fresh migration with seed"
+	@echo "  make cache     - Clear all caches"
+	@echo ""
+
+# Start containers
+up:
+	docker-compose up -d
+
+# Stop containers
+down:
+	docker-compose down
+
+# Build images
+build:
+	docker-compose build --no-cache
+
+# Rebuild and restart
+rebuild:
+	docker-compose build --no-cache
+	docker-compose up -d
+
+# Restart containers
+restart:
+	docker-compose restart
+
+# View logs
+logs:
+	docker-compose logs -f
+
+# View specific service logs
+logs-app:
+	docker-compose logs -f app
+
+logs-nginx:
+	docker-compose logs -f nginx
+
+logs-db:
+	docker-compose logs -f db
+
+# Open shell in app container
+shell:
+	docker-compose exec app bash
+
+# Composer commands
+composer:
+	docker-compose exec app composer $(filter-out $@,$(MAKECMDGOALS))
+
+# Artisan commands
+artisan:
+	docker-compose exec app php artisan $(filter-out $@,$(MAKECMDGOALS))
+
+# Database migrations
+migrate:
+	docker-compose exec app php artisan migrate
+
+# Fresh migration with seed
+fresh:
+	docker-compose exec app php artisan migrate:fresh --seed
+
+# Run tests
+test:
+	docker-compose exec app php artisan test
+
+# Clear caches
+cache:
+	docker-compose exec app php artisan cache:clear
+	docker-compose exec app php artisan config:clear
+	docker-compose exec app php artisan route:clear
+	docker-compose exec app php artisan view:clear
+
+# Install dependencies
+install:
+	docker-compose exec app composer install --no-interaction
+
+# Generate app key
+key:
+	docker-compose exec app php artisan key:generate
+
+# Optimize for production
+optimize:
+	docker-compose exec app php artisan config:cache
+	docker-compose exec app php artisan route:cache
+	docker-compose exec app php artisan view:cache
+
+# Database backup
+backup:
+{% if db_driver == 'postgresql' %}
+	docker-compose exec db pg_dump -U {{ db_user | default('root') }} {{ db_name | default('laravel') }} > backup.sql
+{% else %}
+	docker-compose exec db mysqldump -u{{ db_user | default('root') }} -p{{ db_password | default('root') }} {{ db_name | default('laravel') }} > backup.sql
+{% endif %}
+
+# Restore database
+restore:
+{% if db_driver == 'postgresql' %}
+	docker-compose exec -T db psql -U {{ db_user | default('root') }} {{ db_name | default('laravel') }} < backup.sql
+{% else %}
+	docker-compose exec -T db mysql -u{{ db_user | default('root') }} -p{{ db_password | default('root') }} {{ db_name | default('laravel') }} < backup.sql
+{% endif %}
+
+# Catch-all for composer and artisan
+%:
+	@:
