@@ -65,7 +65,7 @@ graph TD
 Clone this repository and install dependencies:
 
 ```bash
-git clone https://github.com/yourusername/smart-docker-wizard.git
+git clone https://github.com/binary-nomad-x/smart-docker-wizard.git
 cd smart-docker-wizard
 pip install -r requirements.txt
 ```
