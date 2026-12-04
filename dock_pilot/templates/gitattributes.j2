@@ -1,0 +1,7 @@
+# Dock Pilot: enforce LF for shell/entrypoint scripts (prevents Windows CRLF breakage in containers)
+*.sh text eol=lf
+docker/entrypoint.sh text eol=lf
+Dockerfile text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+Makefile text eol=lf

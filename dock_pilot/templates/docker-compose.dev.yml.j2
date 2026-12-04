@@ -1,0 +1,83 @@
+# Dock Pilot generated dev override
+# Usage: docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile dev up --build
+
+services:
+  app:
+    build:
+      target: dev
+    volumes:
+      - ./:/var/www/html
+      - vendor_data:/var/www/html/vendor
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+{% if runtime == 'fpm' %}
+  web:
+    volumes:
+      - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./:/var/www/html:ro
+{% endif %}
+
+  init:
+    build:
+      target: dev
+    command: >-
+      "php artisan package:discover --ansi || true;
+      if [ -z \"$APP_KEY\" ]; then echo 'APP_KEY missing - run: docker compose exec app php artisan key:generate'; fi;
+      php artisan migrate --no-interaction || true;
+      php artisan storage:link --force --no-interaction || true;
+      echo 'dev init complete'"
+    volumes:
+      - ./:/var/www/html
+      - vendor_data:/var/www/html/vendor
+
+{% if needs_worker %}
+  worker:
+    build:
+      target: dev
+    volumes:
+      - ./:/var/www/html
+      - vendor_data:/var/www/html/vendor
+{% endif %}
+
+{% if needs_scheduler %}
+  scheduler:
+    build:
+      target: dev
+    volumes:
+      - ./:/var/www/html
+      - vendor_data:/var/www/html/vendor
+{% endif %}
+
+{% if needs_reverb %}
+  reverb:
+    build:
+      target: dev
+    volumes:
+      - ./:/var/www/html
+      - vendor_data:/var/www/html/vendor
+{% endif %}
+
+{% if has_node and bundler == 'vite' %}
+  vite:
+    image: node:{{ node_version }}-alpine
+    working_dir: /var/www/html
+    command: sh -lc "{{ node_install_command }} && npm run dev -- --host 0.0.0.0 --port 5173"
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./:/var/www/html
+      - node_modules_data:/var/www/html/node_modules
+    profiles: ["dev"]
+    networks:
+      - appnet
+{% endif %}
+
+volumes:
+  vendor_data:
+{% if has_node and bundler == 'vite' %}
+  node_modules_data:
+{% endif %}

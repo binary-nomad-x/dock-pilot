@@ -7,7 +7,7 @@ import os
 import json
 import re
 from typing import Dict, Any, List, Optional
-from .utils import print_warning, print_info, get_os_type
+from .utils import print_warning, print_info, print_success, get_os_type
 
 
 class ProjectAnalyzer:

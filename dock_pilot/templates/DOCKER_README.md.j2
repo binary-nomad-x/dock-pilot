@@ -1,0 +1,77 @@
+# Dock Pilot - Docker Setup
+
+Generated for **{{ project_name }}** (Laravel {{ laravel_version or 'unknown' }}).
+
+## What was generated
+
+- `Dockerfile` (multi-stage: vendor, assets, runtime; dev/prod targets)
+- `docker-compose.yml` (prod-safe base)
+- `docker-compose.dev.yml` (dev overrides: bind mounts, xdebug, vite)
+- `docker/nginx.conf` (Nginx for php-fpm)
+- `docker/php.ini`, `docker/www.conf`, `docker/xdebug.ini`
+- `docker/entrypoint.sh`
+- `.env.docker.example` (placeholders only; no secrets)
+- `Makefile`
+- `.dockerignore`
+- `.gitattributes`
+{% if generate_ci %}
+- `.github/workflows/docker-ci.yml`
+{% endif %}
+
+## Decisions (with reasons)
+
+| Decision | Reason |
+|---|---|
+{% for d in decisions %}
+| {{ d.decision | replace('|', '\\|') }} | {{ d.reason | replace('|', '\\|') }} |
+{% endfor %}
+
+## Services / Ports
+
+| Service | Image | Host Port | Notes |
+|---|---|---:|---|
+{% for s in services if s.enabled %}
+| {{ s.name }} | {{ s.image or 'app image' }} | {{ s.port or '-' }} | {{ s.reason | replace('|', '\\|') }} |
+{% endfor %}
+
+## Memory budget ({{ memory_budget_mb }} MB)
+
+| Component | MB | Note |
+|---|---:|---|
+| PHP-FPM pool | {{ tuning.fpm.reserved_mb }} | pm={{ tuning.fpm.pm }}, max_children={{ tuning.fpm.max_children }}, avg_proc={{ tuning.fpm.avg_proc_mb }}MB |
+{% for sm in tuning.service_memory %}
+| {{ sm.name }} | {{ sm.mb }} | {{ sm.note }} |
+{% endfor %}
+| **Estimated total** | **{{ tuning.total_mb }}** | Must stay <= {{ memory_budget_mb }}MB |
+
+## First-run (dev)
+
+1. Copy env: `cp .env.docker.example .env.docker`
+2. Generate key: `docker compose -f docker-compose.yml -f docker-compose.dev.yml run --rm app php artisan key:generate --show` and paste into `.env.docker` as `APP_KEY=...`
+3. Start: `docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile dev up --build -d`
+4. Open: http://localhost:{{ app_port }}
+
+Windows (PowerShell, no make required): use the same `docker compose ...` commands shown above.
+
+## Production checklist
+
+- [ ] Set real secrets in `.env.docker` (never commit it).
+- [ ] Set `APP_ENV=production`, `APP_DEBUG=false`.
+- [ ] Ensure `APP_KEY` is set.
+- [ ] Use TLS termination (reverse proxy / load balancer). Enable HSTS in `docker/nginx.conf` only after HTTPS works.
+- [ ] Run `docker compose -f docker-compose.yml up -d --build`.
+- [ ] Verify health: `curl -fsS http://localhost:{{ app_port }}{{ health_path }}`.
+- [ ] Configure backups for DB volumes.
+- [ ] Review worker/scheduler logs and restart policies.
+
+## Notes
+
+- Generated on a Windows host: scripts are LF-normalized; see `.gitattributes`.
+- If you use Vite dev server, set `server.host`/HMR host appropriately for Docker.
+- Scheduler uses `schedule:work` (no cron daemon inside container).
+{% if runtime == 'octane' %}
+
+## Octane warning
+
+Octane keeps the application in memory. Avoid mutable singletons/static state leaks between requests. The worker is started with `--max-requests={{ octane_max_requests }}` to limit memory growth.
+{% endif %}

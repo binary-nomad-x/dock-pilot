@@ -1,0 +1,36 @@
+# Dock Pilot generated .dockerignore
+.git
+.github
+.idea
+.vscode
+.venv
+venv
+node_modules
+vendor
+# do NOT ignore composer.lock (needed by vendor stage)
+
+# Environment / secrets
+.env
+.env.*
+!.env.docker.example
+
+# Logs / caches / runtime
+storage/logs/*
+storage/framework/cache/*
+storage/framework/sessions/*
+storage/framework/views/*
+bootstrap/cache/*.php
+
+# Tests / docs (not needed in image)
+tests
+*.md
+docs
+
+# Local docker artifacts
+docker-compose*.yml
+Dockerfile
+.dockerignore
+
+# OS junk
+.DS_Store
+Thumbs.db

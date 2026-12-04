@@ -1,0 +1,65 @@
+# Dock Pilot generated Makefile
+# Windows: install make via `choco install make` or use the PowerShell commands in DOCKER_README.md.
+# Uses Docker Compose v2 (`docker compose`).
+
+SHELL := /bin/sh
+PROJECT := {{ project_name }}
+COMPOSE := docker compose
+COMPOSE_DEV := $(COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml --profile dev
+COMPOSE_PROD := $(COMPOSE) -f docker-compose.yml
+
+.PHONY: help up down build rebuild shell artisan test logs fresh key prune dev prod
+
+help:
+	@echo "Dock Pilot - $(PROJECT)"
+	@echo "  make dev      - Start dev stack (bind mounts, mailpit/minio, xdebug target)"
+	@echo "  make prod     - Start prod stack"
+	@echo "  make up       - Start dev stack (alias)"
+	@echo "  make down     - Stop all containers"
+	@echo "  make build    - Build images"
+	@echo "  make rebuild  - Rebuild images without cache"
+	@echo "  make shell    - Shell into app container"
+	@echo "  make artisan  - Run artisan command (make artisan CMD=\"migrate --seed\")"
+	@echo "  make test     - Run tests inside container"
+	@echo "  make logs     - Tail logs"
+	@echo "  make fresh    - Fresh migrate + seed (dev)"
+	@echo "  make key      - Generate APP_KEY (prints; copy to .env.docker)"
+	@echo "  make prune    - Stop and remove volumes (DANGER)"
+
+dev:
+	$(COMPOSE_DEV) up -d --build
+
+up: dev
+
+prod:
+	$(COMPOSE_PROD) up -d --build
+
+down:
+	$(COMPOSE_DEV) down --remove-orphans
+
+build:
+	$(COMPOSE_DEV) build
+
+rebuild:
+	$(COMPOSE_DEV) build --no-cache
+
+shell:
+	$(COMPOSE_DEV) exec app sh
+
+artisan:
+	$(COMPOSE_DEV) exec app php artisan $(CMD)
+
+test:
+	$(COMPOSE_DEV) exec app php artisan test
+
+logs:
+	$(COMPOSE_DEV) logs -f --tail=200
+
+fresh:
+	$(COMPOSE_DEV) exec app php artisan migrate:fresh --seed --no-interaction
+
+key:
+	$(COMPOSE_DEV) run --rm app php artisan key:generate --show
+
+prune:
+	$(COMPOSE_DEV) down -v --remove-orphans

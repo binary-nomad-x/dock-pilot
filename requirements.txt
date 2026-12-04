@@ -1,6 +1,7 @@
-# Smart Docker Wizard Dependencies
-questionary>=2.0.0
+# Dock Pilot dependencies
 jinja2>=3.1.0
 python-dotenv>=1.0.0
+questionary>=2.0.0
 rich>=13.0.0
-click>=8.1.0
+
+# Dev (optional): pytest>=7.0.0 ruff>=0.4.0

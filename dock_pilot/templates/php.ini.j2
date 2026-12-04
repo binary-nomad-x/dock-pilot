@@ -1,0 +1,21 @@
+; Dock Pilot generated php.ini
+expose_php = Off
+memory_limit = {{ php_memory_limit }}
+upload_max_filesize = {{ upload_max_filesize }}
+post_max_size = {{ post_max_size }}
+max_execution_time = {{ max_execution_time }}
+variables_order = EGPCS
+date.timezone = UTC
+
+[opcache]
+opcache.enable=1
+opcache.enable_cli=1
+opcache.memory_consumption={{ opcache.memory_consumption }}
+opcache.interned_strings_buffer={{ opcache.interned_strings_buffer }}
+opcache.max_accelerated_files={{ opcache.max_accelerated_files }}
+opcache.validate_timestamps={{ opcache.validate_timestamps }}
+opcache.revalidate_freq={{ opcache.revalidate_freq }}
+{% if opcache.jit %}
+opcache.jit={{ opcache.jit }}
+opcache.jit_buffer_size={{ opcache.jit_buffer_size }}
+{% endif %}

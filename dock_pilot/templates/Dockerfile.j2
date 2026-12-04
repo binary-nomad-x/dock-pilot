@@ -1,0 +1,171 @@
+# syntax=docker/dockerfile:1
+# Dock Pilot generated Dockerfile
+# PHP: {{ php_version }} | Runtime: {{ runtime }} | Profile target: dev/prod
+
+#############################################
+# Stage: composer vendor
+#############################################
+FROM composer:2 AS vendor
+WORKDIR /app
+COPY composer.json composer.lock ./
+RUN composer install \
+    --no-dev \
+    --no-scripts \
+    --no-interaction \
+    --prefer-dist \
+    --no-progress \
+    --ignore-platform-reqs
+
+#############################################
+# Stage: frontend assets
+#############################################
+{% if has_node %}
+FROM node:{{ node_version }}-alpine AS assets
+WORKDIR /app
+COPY package*.json ./
+{% if package_manager == 'pnpm' %}
+COPY pnpm-lock.yaml* ./
+{% elif package_manager == 'yarn' %}
+COPY yarn.lock* ./
+{% elif package_manager == 'bun' %}
+COPY bun.lock* bun.lockb* ./
+{% endif %}
+RUN {{ node_install_command }}
+COPY . .
+RUN {{ node_build_command }}
+{% endif %}
+
+#############################################
+# Stage: runtime base
+#############################################
+{% if runtime == 'fpm' %}
+FROM php:{{ php_version }}-fpm-{{ php_base_os }} AS runtime-base
+{% else %}
+FROM dunglas/frankenphp:1-php{{ php_version }}-{{ php_base_os }} AS runtime-base
+{% endif %}
+
+ARG UID=1000
+ARG GID=1000
+
+# System deps (minimal)
+{% if php_base_os == 'alpine' %}
+RUN apk add --no-cache \
+    git unzip curl ca-certificates icu-dev libzip-dev \
+    libpng-dev libjpeg-turbo-dev freetype-dev libwebp-dev \
+    postgresql-dev libxml2-dev oniguruma-dev sqlite-dev \
+    linux-headers $PHPIZE_DEPS
+{% else %}
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git \
+    unzip \
+    curl \
+    ca-certificates \
+    libicu-dev \
+    libzip-dev \
+    libpng-dev \
+    libjpeg62-turbo-dev \
+    libfreetype6-dev \
+    libwebp-dev \
+    libpq-dev \
+    libxml2-dev \
+    libonig-dev \
+    libsqlite3-dev \
+    && rm -rf /var/lib/apt/lists/*
+{% endif %}
+
+# PHP extensions via mlocati installer
+COPY --from=mlocati/php-extension-installer:2 /usr/bin/install-php-extensions /usr/local/bin/install-php-extensions
+RUN install-php-extensions {{ extensions | join(' ') }} opcache
+
+# Composer binary
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
+WORKDIR /var/www/html
+
+# Copy vendor (built without scripts) then app code
+COPY --from=vendor /app/vendor /var/www/html/vendor
+COPY . /var/www/html
+{% if has_node %}
+# Copy built frontend assets only
+COPY --from=assets /app/public/build /var/www/html/public/build
+{% endif %}
+
+# Optimize autoloader after code is present; do not run app scripts during build
+RUN composer dump-autoload --optimize --classmap-authoritative --no-interaction --no-scripts || true
+
+# Permissions: only storage and bootstrap/cache writable
+{% if php_base_os == 'alpine' %}
+RUN addgroup -g ${GID} appgroup || true \
+    && adduser -D -u ${UID} -G appgroup appuser || true \
+    && mkdir -p storage bootstrap/cache \
+    && chown -R ${UID}:${GID} storage bootstrap/cache \
+    && chmod -R ug+rwX storage bootstrap/cache
+{% else %}
+RUN groupadd -g ${GID} appgroup || true \
+    && useradd -u ${UID} -g ${GID} -m appuser || true \
+    && mkdir -p storage bootstrap/cache \
+    && chown -R ${UID}:${GID} storage bootstrap/cache \
+    && chmod -R ug+rwX storage bootstrap/cache
+{% endif %}
+
+# PHP config
+COPY docker/php.ini /usr/local/etc/php/conf.d/99-dockpilot.ini
+{% if runtime == 'fpm' %}
+COPY docker/www.conf /usr/local/etc/php-fpm.d/zz-dockpilot.conf
+{% endif %}
+
+# Entrypoint
+COPY docker/entrypoint.sh /usr/local/bin/dockpilot-entrypoint
+RUN chmod +x /usr/local/bin/dockpilot-entrypoint
+
+{% if runtime == 'fpm' %}
+EXPOSE 9000
+{% else %}
+EXPOSE 8080 8443
+{% endif %}
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+{% if runtime == 'fpm' %}
+    CMD php-fpm -t || exit 1
+{% else %}
+    CMD curl -fsS http://localhost:8080{{ health_path }} || exit 1
+{% endif %}
+
+USER ${UID}:${GID}
+
+ENTRYPOINT ["/usr/local/bin/dockpilot-entrypoint"]
+{% if runtime == 'fpm' %}
+CMD ["php-fpm"]
+{% elif runtime == 'octane' %}
+CMD ["php", "artisan", "octane:frankenphp", "--host=0.0.0.0", "--port=8080", "--max-requests={{ octane_max_requests }}"]
+{% else %}
+CMD ["frankenphp", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+{% endif %}
+
+#############################################
+# Stage: dev (adds xdebug)
+#############################################
+FROM runtime-base AS dev
+USER root
+RUN install-php-extensions xdebug
+COPY docker/xdebug.ini /usr/local/etc/php/conf.d/zz-xdebug.ini
+USER ${UID}:${GID}
+{% if runtime == 'fpm' %}
+CMD ["php-fpm"]
+{% elif runtime == 'octane' %}
+CMD ["php", "artisan", "octane:frankenphp", "--host=0.0.0.0", "--port=8080", "--max-requests={{ octane_max_requests }}"]
+{% else %}
+CMD ["frankenphp", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+{% endif %}
+
+#############################################
+# Stage: prod (default)
+#############################################
+FROM runtime-base AS prod
+{% if runtime == 'fpm' %}
+CMD ["php-fpm"]
+{% elif runtime == 'octane' %}
+CMD ["php", "artisan", "octane:frankenphp", "--host=0.0.0.0", "--port=8080", "--max-requests={{ octane_max_requests }}"]
+{% else %}
+CMD ["frankenphp", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+{% endif %}

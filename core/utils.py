@@ -22,23 +22,23 @@ class Colors:
 
 
 def print_success(message: str) -> None:
-    """Print success message with green checkmark."""
-    print(f"{Colors.GREEN}{Colors.BOLD}✓ {message}{Colors.ENDC}")
+    """Print success message."""
+    print(f"{Colors.GREEN}{Colors.BOLD}[OK] {message}{Colors.ENDC}")
 
 
 def print_warning(message: str) -> None:
-    """Print warning message with yellow warning sign."""
-    print(f"{Colors.WARNING}⚠ {message}{Colors.ENDC}")
+    """Print warning message."""
+    print(f"{Colors.WARNING}[WARN] {message}{Colors.ENDC}")
 
 
 def print_error(message: str) -> None:
-    """Print error message with red cross."""
-    print(f"{Colors.FAIL}✗ {message}{Colors.ENDC}")
+    """Print error message."""
+    print(f"{Colors.FAIL}[ERR] {message}{Colors.ENDC}")
 
 
 def print_info(message: str) -> None:
-    """Print info message with blue info icon."""
-    print(f"{Colors.BLUE}ℹ {message}{Colors.ENDC}")
+    """Print info message."""
+    print(f"{Colors.BLUE}[INFO] {message}{Colors.ENDC}")
 
 
 def print_header(message: str) -> None:

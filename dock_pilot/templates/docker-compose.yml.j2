@@ -1,0 +1,382 @@
+# Dock Pilot generated docker-compose.yml (prod-safe base)
+# Use with docker-compose.dev.yml for local development.
+
+name: {{ project_name }}
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: prod
+      args:
+        UID: ${UID:-1000}
+        GID: ${GID:-1000}
+    image: {{ project_name }}-app:latest
+    env_file:
+      - .env.docker
+    volumes:
+      - public_data:/var/www/html/public
+      - storage_data:/var/www/html/storage
+    depends_on:
+{% if has_db %}
+      db:
+        condition: service_healthy
+{% endif %}
+{% if has_redis %}
+      redis:
+        condition: service_healthy
+{% endif %}
+      init:
+        condition: service_completed_successfully
+    healthcheck:
+{% if runtime == 'fpm' %}
+      test: ["CMD-SHELL", "php-fpm -t || exit 1"]
+{% else %}
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080{{ health_path }} || exit 1"]
+{% endif %}
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+{% if runtime != 'fpm' %}
+    ports:
+      - "${APP_PORT:-{{ app_port }}}:8080"
+{% endif %}
+    networks:
+      - appnet
+
+{% if runtime == 'fpm' %}
+  web:
+    image: nginx:1.27-alpine
+    ports:
+      - "${APP_PORT:-{{ app_port }}}:80"
+    volumes:
+      - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - public_data:/var/www/html/public:ro
+      - storage_data:/var/www/html/storage/app/public:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost{{ health_path }} >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - appnet
+{% endif %}
+
+  init:
+    image: {{ project_name }}-app:latest
+    env_file:
+      - .env.docker
+    volumes:
+      - public_data:/var/www/html/public
+      - storage_data:/var/www/html/storage
+    depends_on:
+{% if has_db %}
+      db:
+        condition: service_healthy
+{% endif %}
+{% if has_redis %}
+      redis:
+        condition: service_healthy
+{% endif %}
+    entrypoint: ["/bin/sh", "-lc"]
+    command: >-
+      "php artisan package:discover --ansi || true;
+      if [ -z \"$APP_KEY\" ]; then echo 'APP_KEY missing - set it in .env.docker (see make key)'; fi;
+      php artisan migrate --force --no-interaction;
+      php artisan storage:link --force --no-interaction || true;
+      php artisan config:cache --no-interaction || true;
+      php artisan route:cache --no-interaction || true;
+      php artisan view:cache --no-interaction || true;
+      echo 'init complete'"
+    restart: "no"
+    networks:
+      - appnet
+
+{% if has_db and db_driver in ['mysql', 'mariadb'] %}
+  db:
+    image: {{ db_image }}
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE:-{{ db_name }}}
+      MYSQL_USER: ${DB_USERNAME:-{{ db_user }}}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-{{ db_password }}}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-rootsecret}
+    ports:
+      - "${DB_PORT:-{{ db_port }}}:{{ db_port }}"
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$${MYSQL_USER} -p$${MYSQL_PASSWORD} --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - appnet
+{% endif %}
+
+{% if has_db and db_driver in ['pgsql', 'postgres', 'postgresql'] %}
+  db:
+    image: {{ db_image }}
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-{{ db_name }}}
+      POSTGRES_USER: ${DB_USERNAME:-{{ db_user }}}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-{{ db_password }}}
+    ports:
+      - "${DB_PORT:-{{ db_port }}}:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB} -h 127.0.0.1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - appnet
+{% endif %}
+
+{% if has_redis %}
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "{{ redis_maxmemory_mb }}mb", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - appnet
+{% endif %}
+
+{% if needs_worker %}
+  worker:
+    image: {{ project_name }}-app:latest
+    env_file:
+      - .env.docker
+    volumes:
+      - storage_data:/var/www/html/storage
+{% if has_horizon %}
+    command: ["php", "artisan", "horizon"]
+{% else %}
+    command: ["php", "artisan", "queue:work", "--sleep=3", "--tries=3", "--timeout=90", "--max-time=3600"]
+{% endif %}
+    depends_on:
+{% if has_db %}
+      db:
+        condition: service_healthy
+{% endif %}
+{% if has_redis %}
+      redis:
+        condition: service_healthy
+{% endif %}
+      init:
+        condition: service_completed_successfully
+    healthcheck:
+{% if has_horizon %}
+      test: ["CMD-SHELL", "php artisan horizon:status | grep -q running || exit 1"]
+{% else %}
+      test: ["CMD-SHELL", "php artisan queue:monitor default --max=1000 || exit 0"]
+{% endif %}
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - appnet
+{% endif %}
+
+{% if needs_scheduler %}
+  scheduler:
+    image: {{ project_name }}-app:latest
+    env_file:
+      - .env.docker
+    volumes:
+      - storage_data:/var/www/html/storage
+    command: ["php", "artisan", "schedule:work"]
+    depends_on:
+{% if has_db %}
+      db:
+        condition: service_healthy
+{% endif %}
+{% if has_redis %}
+      redis:
+        condition: service_healthy
+{% endif %}
+      init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "ps aux | grep -v grep | grep -q 'schedule:work' || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - appnet
+{% endif %}
+
+{% if needs_reverb %}
+  reverb:
+    image: {{ project_name }}-app:latest
+    env_file:
+      - .env.docker
+    volumes:
+      - storage_data:/var/www/html/storage
+    command: ["php", "artisan", "reverb:start", "--host=0.0.0.0", "--port=8080"]
+    ports:
+      - "${REVERB_PORT:-8080}:8080"
+    depends_on:
+{% if has_redis %}
+      redis:
+        condition: service_healthy
+{% endif %}
+      init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks:
+      - appnet
+{% endif %}
+
+{% if needs_meilisearch %}
+  meilisearch:
+    image: getmeili/meilisearch:v1.12
+    environment:
+      MEILI_NO_ANALYTICS: "true"
+      MEILI_MASTER_KEY: ${MEILISEARCH_KEY:-masterKeyChangeMe}
+    ports:
+      - "${MEILISEARCH_PORT:-7700}:7700"
+    volumes:
+      - meili_data:/meili_data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:7700/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks:
+      - appnet
+{% endif %}
+
+{% if needs_typesense %}
+  typesense:
+    image: typesense/typesense:27.1
+    environment:
+      TYPESENSE_DATA_DIR: /data
+      TYPESENSE_API_KEY: ${TYPESENSE_API_KEY:-typesenseKeyChangeMe}
+    ports:
+      - "${TYPESENSE_PORT:-8108}:8108"
+    volumes:
+      - typesense_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8108/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks:
+      - appnet
+{% endif %}
+
+{% if needs_mailpit %}
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+      - "${MAIL_PORT:-1025}:1025"
+    profiles: ["dev"]
+    restart: unless-stopped
+    networks:
+      - appnet
+{% endif %}
+
+{% if needs_minio %}
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/data
+    profiles: ["dev"]
+    restart: unless-stopped
+    networks:
+      - appnet
+{% endif %}
+
+networks:
+  appnet:
+    driver: bridge
+
+volumes:
+{% if has_db %}
+  db_data:
+{% endif %}
+{% if has_redis %}
+  redis_data:
+{% endif %}
+{% if needs_meilisearch %}
+  meili_data:
+{% endif %}
+{% if needs_typesense %}
+  typesense_data:
+{% endif %}
+{% if needs_minio %}
+  minio_data:
+{% endif %}
+  public_data:
+  storage_data:

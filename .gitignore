@@ -12,7 +12,10 @@ ENV/
 env.bak
 venv.bak
 
-# Smart Docker Wizard configuration
+# Dock Pilot configuration
+dockpilot.env
+!dockpilot.sample.env
+# Legacy
 wizard.env
 !wizard.sample.env
 

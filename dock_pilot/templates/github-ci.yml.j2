@@ -1,0 +1,56 @@
+name: Dock Pilot CI
+
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["{{ php_version }}"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Lint Dockerfile (hadolint)
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Prepare env
+        run: |
+          cp .env.docker.example .env.docker
+          # Generate a throwaway APP_KEY for CI
+          echo "APP_KEY=base64:$(openssl rand -base64 32)" >> .env.docker
+
+      - name: Build image
+        run: docker compose -f docker-compose.yml build
+
+      - name: Boot stack
+        run: docker compose -f docker-compose.yml up -d
+
+      - name: Wait for health
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:{{ app_port }}{{ health_path }} >/dev/null; then
+              echo "healthy"; exit 0
+            fi
+            sleep 5
+          done
+          docker compose -f docker-compose.yml ps
+          docker compose -f docker-compose.yml logs --tail=200
+          exit 1
+
+      - name: Run tests
+        run: docker compose -f docker-compose.yml exec -T app php artisan test
+
+      - name: Teardown
+        if: always()
+        run: docker compose -f docker-compose.yml down -v --remove-orphans

@@ -1,0 +1,15 @@
+; Dock Pilot generated PHP-FPM pool tuning
+[www]
+pm = {{ fpm.pm }}
+pm.max_children = {{ fpm.max_children }}
+pm.start_servers = {{ fpm.start_servers }}
+pm.min_spare_servers = {{ fpm.min_spare_servers }}
+pm.max_spare_servers = {{ fpm.max_spare_servers }}
+pm.max_requests = 500
+
+; Clear env so container env vars pass through
+clear_env = no
+
+; Health/metrics (optional)
+pm.status_path = /_fpm-status
+ping.path = /_fpm-ping
