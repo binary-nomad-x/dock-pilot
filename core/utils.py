@@ -3,10 +3,9 @@ Utility functions for colors, logging, and OS detection.
 All terminal output formatting happens here.
 """
 
-import sys
 import platform
 import subprocess
-from typing import Optional, List, Dict, Any
+
 
 class Colors:
     """ANSI color codes for terminal output."""
@@ -112,7 +111,7 @@ def check_docker_image(image_name: str) -> bool:
         return False
 
 
-def get_docker_images() -> List[str]:
+def get_docker_images() -> list[str]:
     """
     Get list of all local Docker images.
     

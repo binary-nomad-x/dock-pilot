@@ -3,18 +3,18 @@ from __future__ import annotations
 
 import difflib
 import os
+import re
 import shutil
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Dict, List, Optional
 
 
 @dataclass
 class WriteResult:
     path: str
     action: str  # created|updated|unchanged|skipped|would-create|would-update
-    backup_path: Optional[str] = None
-    diff: Optional[str] = None
+    backup_path: str | None = None
+    diff: str | None = None
 
 
 class FileWriter:
@@ -22,12 +22,36 @@ class FileWriter:
         self.root = root
         self.dry_run = dry_run
         self.backup = backup
-        self.results: List[WriteResult] = []
+        self.results: list[WriteResult] = []
+
+    # Never touch Laravel application source code or real env files (hard guardrail).
+    _DENIED_PREFIXES = (
+        "app/", "bootstrap/", "config/", "database/", "resources/", "routes/", "tests/", "public/", "vendor/",
+    )
+    _DENIED_EXACT = {
+        "composer.json", "composer.lock", "artisan", "package.json", "phpunit.xml", ".env",
+    }
+    _ALLOWED_ENV_EXAMPLE = ".env.docker.example"
 
     def _abs(self, rel: str) -> str:
         return os.path.join(self.root, rel)
 
+    def _assert_safe_path(self, rel_path: str) -> None:
+        rel = rel_path.replace("\\", "/")
+        if not rel or os.path.isabs(rel_path) or rel.startswith("/") or re.match(r"^[A-Za-z]:", rel):
+            raise ValueError(f"Refusing absolute or empty output path: {rel_path}")
+        while rel.startswith("./"):
+            rel = rel[2:]
+        if rel in {"..", ""} or rel.startswith("../") or "/../" in rel or rel.endswith("/.."):
+            raise ValueError(f"Refusing path traversal output path: {rel_path}")
+        if rel in self._DENIED_EXACT or rel.startswith(self._DENIED_PREFIXES):
+            raise ValueError(f"Refusing to write application source file: {rel_path}")
+        # .env and real .env.* files are forbidden; only the generated example is allowed.
+        if rel.startswith(".env") and rel != self._ALLOWED_ENV_EXAMPLE:
+            raise ValueError(f"Refusing to write environment secret file: {rel_path}")
+
     def write(self, rel_path: str, content: str, *, executable: bool = False) -> WriteResult:
+        self._assert_safe_path(rel_path)
         # Enforce LF
         content = content.replace("\r\n", "\n").replace("\r", "\n")
         path = self._abs(rel_path)
@@ -36,7 +60,7 @@ class FileWriter:
         existing = None
         if os.path.exists(path):
             try:
-                with open(path, "r", encoding="utf-8", errors="ignore", newline="") as f:
+                with open(path, encoding="utf-8", errors="ignore", newline="") as f:
                     existing = f.read()
             except Exception:
                 existing = None
@@ -82,8 +106,8 @@ class FileWriter:
         self.results.append(res)
         return res
 
-    def summary(self) -> Dict[str, int]:
-        counts: Dict[str, int] = {}
+    def summary(self) -> dict[str, int]:
+        counts: dict[str, int] = {}
         for r in self.results:
             counts[r.action] = counts.get(r.action, 0) + 1
         return counts

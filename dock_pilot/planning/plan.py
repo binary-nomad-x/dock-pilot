@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
 
 from ..config import Config
 from ..detection.extensions import ExtensionResult
@@ -10,8 +9,8 @@ from ..detection.frontend import FrontendResult
 from ..detection.php import PhpResolution
 from ..detection.project import ProjectInfo
 from ..detection.services import ServiceResult
-from ..knowledge.matrix import DB_DRIVER_MAP, DEFAULT_BASE_OS
-from .runtime import RuntimeDecision, resolve_runtime
+from ..knowledge.matrix import DB_DRIVER_MAP, VERIFIED_IMAGES
+from .runtime import resolve_runtime
 from .tuning import TuningResult, compute_tuning
 
 
@@ -21,13 +20,13 @@ class ServicePlan:
     kind: str  # db|redis|mail|search|storage|websocket|app|web|worker|scheduler|init|node
     enabled: bool = True
     image: str = ""
-    port: Optional[str] = None
-    internal_port: Optional[str] = None
+    port: str | None = None
+    internal_port: str | None = None
     reason: str = ""
     profile: str = "always"  # always|dev|prod
-    healthcheck: Optional[str] = None
-    volumes: List[str] = field(default_factory=list)
-    environment: Dict[str, str] = field(default_factory=dict)
+    healthcheck: str | None = None
+    volumes: list[str] = field(default_factory=list)
+    environment: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -35,8 +34,8 @@ class BuildPlan:
     project_name: str
     project_path: str
     is_laravel: bool
-    laravel_version: Optional[str]
-    laravel_major: Optional[int]
+    laravel_version: str | None
+    laravel_major: int | None
 
     # PHP
     php_version: str
@@ -51,11 +50,11 @@ class BuildPlan:
     octane_max_requests: int = 500
 
     # Extensions
-    extensions: List[str] = field(default_factory=list)
-    extension_reasons: Dict[str, str] = field(default_factory=dict)
+    extensions: list[str] = field(default_factory=list)
+    extension_reasons: dict[str, str] = field(default_factory=dict)
 
     # Services
-    services: List[ServicePlan] = field(default_factory=list)
+    services: list[ServicePlan] = field(default_factory=list)
     db_driver: str = "mysql"
     db_port: str = "3306"
 
@@ -68,7 +67,7 @@ class BuildPlan:
     node_build_command: str = ""
 
     # Tuning
-    tuning: Optional[TuningResult] = None
+    tuning: TuningResult | None = None
     memory_budget_mb: int = 2048
 
     # Config
@@ -79,35 +78,83 @@ class BuildPlan:
     dry_run: bool = False
     db_name: str = "laravel"
     db_user: str = "laravel"
-    db_password: str = "secret"
+    db_password: str = "change-me"
 
-    # Meta
-    decisions: List[Dict[str, str]] = field(default_factory=list)  # {decision, reason}
-    warnings: List[str] = field(default_factory=list)
-    notes: List[str] = field(default_factory=list)
+    # Meta / AI context
+    decisions: list[dict[str, str]] = field(default_factory=list)  # {decision, reason}
+    warnings: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    glibc_required: bool = False
+    glibc_reasons: list[str] = field(default_factory=list)
+    shared_hosting_safe: bool = False
+    special_stack: list[str] = field(default_factory=list)
+    detected_packages: list[str] = field(default_factory=list)
+    detected_env_keys: list[str] = field(default_factory=list)
+    locked_package_count: int = 0
 
     def add_decision(self, decision: str, reason: str) -> None:
         self.decisions.append({"decision": decision, "reason": reason})
 
-    def get_service(self, name: str) -> Optional[ServicePlan]:
+    def get_service(self, name: str) -> ServicePlan | None:
         for s in self.services:
             if s.name == name:
                 return s
         return None
 
-    def enabled_services(self) -> List[ServicePlan]:
+    def enabled_services(self) -> list[ServicePlan]:
         return [s for s in self.services if s.enabled]
 
 
-def _resolve_base_os(requested: str) -> tuple[str, str]:
-    """Return (base_os, reason)."""
-    r = (requested or "bookworm").lower()
+def _resolve_base_os(requested: str, glibc_required: bool, glibc_reasons: list[str]) -> tuple[str, str]:
+    """Return (base_os, reason). Alpine is the default unless glibc is required."""
+    r = (requested or "alpine").lower()
+    if glibc_required:
+        why = "; ".join(glibc_reasons) if glibc_reasons else "detected glibc-only dependency"
+        return "bookworm", f"Overrode base to bookworm because glibc compatibility is required: {why}."
     if r == "alpine":
-        return "alpine", "Alpine base selected by user (smaller image, but musl libc can cause compatibility issues with some PHP extensions/binaries)."
+        return "alpine", "Alpine selected (smallest official PHP image; no glibc-only dependency detected)."
     if r in ("debian", "bookworm", "ubuntu"):
-        # normalize to bookworm
-        return "bookworm", "Debian bookworm-slim selected (stable glibc base, broad PHP extension compatibility)."
-    return DEFAULT_BASE_OS, f"Unknown base '{requested}'; defaulted to {DEFAULT_BASE_OS}."
+        return "bookworm", "Debian bookworm-slim explicitly selected (stable glibc base)."
+    return "alpine", f"Unknown base '{requested}'; defaulted to alpine (smallest official image)."
+
+
+def _detect_glibc_requirement(
+    info: ProjectInfo,
+    exts: ExtensionResult,
+    services: ServiceResult,
+    frontend: FrontendResult,
+    runtime: str,
+) -> list[str]:
+    """List detected dependencies that require glibc rather than musl."""
+    reasons: list[str] = []
+    if services.db_driver == "sqlsrv" or {"pdo_sqlsrv", "sqlsrv"} & set(exts.extensions):
+        reasons.append("SQL Server PDO/ODBC driver (pdo_sqlsrv/sqlsrv) is Debian/Ubuntu-only")
+    known = {p.lower() for p in info.packages + info.packages_dev}
+    for pkg in info.locked_packages + info.locked_packages_dev:
+        name = pkg.get("name")
+        if isinstance(name, str):
+            known.add(name.lower())
+    if any(p in known for p in ("spatie/browsershot", "spatie/laravel-pdf")):
+        reasons.append("Chromium/Browsershot PDF stack ships glibc binaries")
+    if frontend.prisma:
+        reasons.append("Prisma query engine binaries are validated against glibc by default")
+    # Octane itself is supported on Alpine; do not force bookworm. Only the
+    # concrete edge cases above (sqlsrv, Chromium, Prisma) trigger an override.
+    return reasons
+
+
+def _detect_special_stack(info: ProjectInfo, frontend: FrontendResult) -> list[str]:
+    out: list[str] = []
+    known = {p.lower() for p in info.packages + info.packages_dev}
+    if {"ramsey/uuid", "symfony/uid"} & known:
+        out.append("UUIDv7-capable identifier library detected (ramsey/uuid or symfony/uid)")
+    if frontend.prisma:
+        out.append("Prisma (JS ORM) detected")
+    if frontend.tailwind_v4:
+        out.append("Tailwind CSS v4 detected")
+    if frontend.bundler == "vite":
+        out.append("Vite asset pipeline detected")
+    return out
 
 
 def build_plan(
@@ -118,18 +165,19 @@ def build_plan(
     services: ServiceResult,
     frontend: FrontendResult,
 ) -> BuildPlan:
-    base_os, base_reason = _resolve_base_os(config.base_image)
     runtime_decision = resolve_runtime(config.runtime, info)
+    glibc_reasons = _detect_glibc_requirement(info, exts, services, frontend, runtime_decision.runtime)
+    glibc_required = bool(glibc_reasons)
+    base_os, base_reason = _resolve_base_os(config.base_image, glibc_required, glibc_reasons)
+    special_stack = _detect_special_stack(info, frontend)
 
-    # PHP image
-    if runtime_decision.runtime == "frankenphp":
-        php_image = f"dunglas/frankenphp:1-php{php.version}-bookworm" if base_os == "bookworm" else f"dunglas/frankenphp:1-php{php.version}-alpine"
-    elif runtime_decision.runtime == "octane":
-        # Octane on FrankenPHP
-        php_image = f"dunglas/frankenphp:1-php{php.version}-bookworm" if base_os == "bookworm" else f"dunglas/frankenphp:1-php{php.version}-alpine"
+    # PHP image (tags verified against Docker Hub; see VERIFIED_IMAGES).
+    if runtime_decision.runtime in ("frankenphp", "octane"):
+        # Octane runs on FrankenPHP; Alpine remains the default unless an edge
+        # dependency above requires glibc.
+        php_image = VERIFIED_IMAGES["frankenphp"].format(version=php.version, os=base_os)
     else:
-        suffix = f"-{base_os}" if base_os != "alpine" else "-alpine"
-        php_image = f"php:{php.version}-fpm{suffix}"
+        php_image = VERIFIED_IMAGES["php_fpm"].format(version=php.version, os=base_os)
 
     plan = BuildPlan(
         project_name=info.app_name,
@@ -166,6 +214,13 @@ def build_plan(
         db_password=config.db_password,
         warnings=[],
         notes=[],
+        glibc_required=glibc_required,
+        glibc_reasons=glibc_reasons,
+        shared_hosting_safe=services.shared_hosting_safe,
+        special_stack=special_stack,
+        detected_packages=sorted(info.packages + info.packages_dev),
+        detected_env_keys=sorted(set(info.env_example_keys or info.env_keys)),
+        locked_package_count=len(info.locked_packages) + len(info.locked_packages_dev),
     )
 
     # Decisions
@@ -178,6 +233,12 @@ def build_plan(
     plan.warnings.extend(runtime_decision.warnings)
     plan.warnings.extend(services.warnings)
     plan.warnings.extend(exts.notes)
+    if glibc_required and config.base_image == "alpine":
+        plan.warnings.append("Requested Alpine was overridden to bookworm: " + "; ".join(glibc_reasons) + ".")
+    if special_stack:
+        plan.add_decision("Detected stack signals", "; ".join(special_stack) + ".")
+    if services.shared_hosting_safe:
+        plan.add_decision("Shared-hosting-safe", "No privileged sidecars selected; SQLite/local disk/sync queue keep the stack unprivileged.")
 
     # Extensions decision summary
     plan.add_decision(
@@ -186,7 +247,7 @@ def build_plan(
     )
 
     # Services
-    service_names: List[str] = []
+    service_names: list[str] = []
 
     # app service (always)
     plan.services.append(ServicePlan(
@@ -205,7 +266,7 @@ def build_plan(
             name="web",
             kind="web",
             enabled=True,
-            image="nginx:1.27-alpine",
+            image=VERIFIED_IMAGES["nginx"],
             port=str(config.app_port),
             internal_port="80",
             reason="Nginx web server sidecar for php-fpm.",
@@ -250,7 +311,7 @@ def build_plan(
             name="redis",
             kind="redis",
             enabled=True,
-            image="redis:7-alpine",
+            image=VERIFIED_IMAGES["redis"],
             port="6379",
             internal_port="6379",
             reason=next((r for r in services.reasons if "Redis service" in r), "Redis service."),
@@ -289,7 +350,7 @@ def build_plan(
             name="mailpit",
             kind="mail",
             enabled=True,
-            image="axllent/mailpit:latest",
+            image=VERIFIED_IMAGES["mailpit"],
             port="8025",
             internal_port="8025",
             reason="Mailpit for local email capture (dev profile).",
@@ -302,7 +363,7 @@ def build_plan(
             name="meilisearch",
             kind="search",
             enabled=True,
-            image="getmeili/meilisearch:v1.12",
+            image=VERIFIED_IMAGES["meilisearch"],
             port="7700",
             internal_port="7700",
             reason="Meilisearch search engine for Scout.",
@@ -316,7 +377,7 @@ def build_plan(
             name="typesense",
             kind="search",
             enabled=True,
-            image="typesense/typesense:27.1",
+            image=VERIFIED_IMAGES["typesense"],
             port="8108",
             internal_port="8108",
             reason="Typesense search engine for Scout.",
@@ -324,18 +385,31 @@ def build_plan(
             healthcheck="typesense",
         ))
 
-    # MinIO (dev)
+    # MinIO (dev) + one-shot bucket initializer.
     if services.needs_minio:
         plan.services.append(ServicePlan(
             name="minio",
             kind="storage",
             enabled=True,
-            image="minio/minio:latest",
+            image=VERIFIED_IMAGES["minio"],
             port="9000",
             internal_port="9000",
             reason="MinIO S3-compatible storage for local dev.",
             profile="dev",
+            healthcheck="minio",
         ))
+        plan.services.append(ServicePlan(
+            name="minio-init",
+            kind="init",
+            enabled=True,
+            image=VERIFIED_IMAGES["minio_init"],
+            reason="Creates the local Laravel bucket once MinIO is healthy (one-shot, no healthcheck by design).",
+            profile="dev",
+        ))
+        plan.add_decision(
+            "MinIO image",
+            f"Used Docker Hub-verified mirror {VERIFIED_IMAGES['minio']}; the upstream minio/minio Docker Hub tag is no longer published.",
+        )
 
     # Reverb
     if services.needs_reverb:
@@ -381,7 +455,7 @@ def build_plan(
 
 def _validate_plan(plan: BuildPlan, config: Config) -> None:
     # port uniqueness
-    ports: Dict[str, str] = {}
+    ports: dict[str, str] = {}
     for s in plan.enabled_services():
         if s.port:
             if s.port in ports:

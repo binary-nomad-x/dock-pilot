@@ -1,0 +1,70 @@
+# Dock Pilot generated dev override
+# Usage: docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile dev up --build
+
+services:
+  app:
+    build:
+      target: dev
+    volumes:
+      - ./:/var/www/html
+      - vendor_data:/var/www/html/vendor
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  web:
+    volumes:
+      - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./:/var/www/html:ro
+
+  init:
+    build:
+      target: dev
+    command: >-
+      "php artisan package:discover --ansi || true;
+      if [ -z \"$APP_KEY\" ]; then echo 'APP_KEY missing - run: docker compose exec app php artisan key:generate'; fi;
+      php artisan migrate --no-interaction || true;
+      php artisan storage:link --force --no-interaction || true;
+      echo 'dev init complete'"
+    volumes:
+      - ./:/var/www/html
+      - vendor_data:/var/www/html/vendor
+
+  worker:
+    build:
+      target: dev
+    volumes:
+      - ./:/var/www/html
+      - vendor_data:/var/www/html/vendor
+
+  scheduler:
+    build:
+      target: dev
+    volumes:
+      - ./:/var/www/html
+      - vendor_data:/var/www/html/vendor
+
+
+  vite:
+    image: node:22-alpine
+    working_dir: /var/www/html
+    command: sh -lc "corepack enable && pnpm install --frozen-lockfile && npm run dev -- --host 0.0.0.0 --port 5173"
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./:/var/www/html
+      - node_modules_data:/var/www/html/node_modules
+    profiles: ["dev"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:5173/ >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks:
+      - appnet
+
+volumes:
+  vendor_data:
+  node_modules_data:

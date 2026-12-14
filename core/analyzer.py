@@ -3,11 +3,12 @@ Project Analyzer Module.
 Scans Laravel project to detect PHP version, database, extensions, and requirements.
 """
 
-import os
 import json
+import os
 import re
-from typing import Dict, Any, List, Optional
-from .utils import print_warning, print_info, print_success, get_os_type
+from typing import Any
+
+from .utils import get_os_type, print_info, print_success, print_warning
 
 
 class ProjectAnalyzer:
@@ -24,7 +25,7 @@ class ProjectAnalyzer:
         self.artisan_path = os.path.join(project_path, 'artisan')
         
         # Default configuration
-        self.data: Dict[str, Any] = {
+        self.data: dict[str, Any] = {
             'php_version': '8.2',
             'db_driver': 'mysql',
             'db_port': '3306',
@@ -47,7 +48,7 @@ class ProjectAnalyzer:
             'node_version': '20'
         }
     
-    def scan(self) -> Dict[str, Any]:
+    def scan(self) -> dict[str, Any]:
         """
         Perform complete project scan.
         Returns dictionary with all detected configuration.
@@ -72,7 +73,7 @@ class ProjectAnalyzer:
             # Try to detect Laravel version from composer.json
             if os.path.exists(self.composer_path):
                 try:
-                    with open(self.composer_path, 'r') as f:
+                    with open(self.composer_path) as f:
                         composer = json.load(f)
                         req = composer.get('require', {})
                         if 'laravel/framework' in req:
@@ -83,7 +84,7 @@ class ProjectAnalyzer:
                                 self.data['laravel_version'] = '10.x'
                             elif '9.' in version:
                                 self.data['laravel_version'] = '9.x'
-                except:
+                except Exception:
                     pass
         else:
             print_warning("artisan file not found. This may not be a Laravel project.")
@@ -95,7 +96,7 @@ class ProjectAnalyzer:
             return
         
         try:
-            with open(self.composer_path, 'r') as f:
+            with open(self.composer_path) as f:
                 composer = json.load(f)
             
             # Detect PHP Version
@@ -139,7 +140,7 @@ class ProjectAnalyzer:
             return
         
         try:
-            with open(self.env_path, 'r') as f:
+            with open(self.env_path) as f:
                 content = f.read()
             
             # Database Configuration
@@ -241,7 +242,7 @@ class ProjectAnalyzer:
             # Simple check for Vite vs Webpack (Mix)
             try:
                 import json
-                with open(package_json, 'r') as f:
+                with open(package_json) as f:
                     pkg = json.load(f)
                     deps = {**pkg.get('dependencies', {}), **pkg.get('devDependencies', {})}
                     if 'vite' in deps:

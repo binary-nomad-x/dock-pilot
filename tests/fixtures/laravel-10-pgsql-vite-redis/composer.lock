@@ -1,0 +1,41 @@
+{
+  "_readme": [
+    "fixture"
+  ],
+  "content-hash": "fixture10",
+  "packages": [
+    {
+      "name": "laravel/framework",
+      "version": "v10.48.20",
+      "require": {
+        "php": "^8.1",
+        "ext-ctype": "*",
+        "ext-filter": "*",
+        "ext-hash": "*",
+        "ext-mbstring": "*",
+        "ext-openssl": "*",
+        "ext-session": "*",
+        "ext-tokenizer": "*"
+      }
+    },
+    {
+      "name": "laravel/sanctum",
+      "version": "v3.3.3",
+      "require": {
+        "php": "^8.1",
+        "ext-json": "*"
+      }
+    },
+    {
+      "name": "predis/predis",
+      "version": "v2.2.2",
+      "require": {
+        "php": "^7.2 || ^8.0"
+      }
+    }
+  ],
+  "packages-dev": [],
+  "platform": {
+    "php": "8.2.0"
+  }
+}

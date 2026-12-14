@@ -2,11 +2,11 @@
 Unit tests for ProjectAnalyzer module.
 """
 
-import os
 import json
-import unittest
+import os
 import shutil
-from unittest.mock import patch, MagicMock
+import unittest
+
 from core.analyzer import ProjectAnalyzer
 
 

@@ -4,7 +4,6 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
 
 from ..knowledge.matrix import (
     LARAVEL_PHP_FLOORS,
@@ -26,19 +25,19 @@ class PhpResolution:
     reason: str
     source: str  # pin|lock|framework|default
     eol: bool = False
-    warnings: List[str] = field(default_factory=list)
-    intersection_min: Optional[str] = None
-    intersection_max: Optional[str] = None
+    warnings: list[str] = field(default_factory=list)
+    intersection_min: str | None = None
+    intersection_max: str | None = None
 
 
-def _read_pin_file(project_path: str) -> Optional[Tuple[str, str]]:
+def _read_pin_file(project_path: str) -> tuple[str, str] | None:
     """Return (version, source_file) if a pin is found."""
     # .php-version
     for name in (".php-version",):
         p = os.path.join(project_path, name)
         if os.path.exists(p):
             try:
-                raw = open(p, "r", encoding="utf-8", errors="ignore").read().strip()
+                raw = open(p, encoding="utf-8", errors="ignore").read().strip()
                 v = normalize_php_version(raw)
                 if v:
                     return v, name
@@ -48,7 +47,7 @@ def _read_pin_file(project_path: str) -> Optional[Tuple[str, str]]:
     p = os.path.join(project_path, ".tool-versions")
     if os.path.exists(p):
         try:
-            for line in open(p, "r", encoding="utf-8", errors="ignore"):
+            for line in open(p, encoding="utf-8", errors="ignore"):
                 m = re.match(r"^\s*php\s+(\d+\.\d+(?:\.\d+)?)", line.strip())
                 if m:
                     v = normalize_php_version(m.group(1))
@@ -59,7 +58,7 @@ def _read_pin_file(project_path: str) -> Optional[Tuple[str, str]]:
     return None
 
 
-def _parse_constraint_min_max(constraint: str) -> Tuple[Optional[str], Optional[str]]:
+def _parse_constraint_min_max(constraint: str) -> tuple[str | None, str | None]:
     """
     Parse a composer php constraint into (min_inclusive, max_exclusive_or_none).
     Handles common forms: ^8.2, >=8.2, ~8.2.0, 8.2.*, >=8.1 <8.4, ^8.1|^8.2, 8.1.*|8.2.*|8.3.*
@@ -69,8 +68,8 @@ def _parse_constraint_min_max(constraint: str) -> Tuple[Optional[str], Optional[
         return None, None
     # Split on || or | (alternatives)
     alts = re.split(r"\s*\|\|?\s*", constraint.strip())
-    alt_mins: List[str] = []
-    alt_maxes: List[Optional[str]] = []
+    alt_mins: list[str] = []
+    alt_maxes: list[str | None] = []
     for alt in alts:
         alt = alt.strip()
         if not alt or alt == "*":
@@ -85,8 +84,8 @@ def _parse_constraint_min_max(constraint: str) -> Tuple[Optional[str], Optional[
                 alt_mins.append(v)
                 alt_maxes.append(None)
             continue
-        local_min: Optional[str] = None
-        local_max: Optional[str] = None
+        local_min: str | None = None
+        local_max: str | None = None
         for op, ver in parts:
             op = op or "="
             ver_norm = ver.replace(".*", "")
@@ -144,13 +143,13 @@ def _parse_constraint_min_max(constraint: str) -> Tuple[Optional[str], Optional[
     return overall_min, overall_max
 
 
-def _max_version(a: Optional[str], b: str) -> str:
+def _max_version(a: str | None, b: str) -> str:
     if a is None:
         return b
     return b if version_gte(b, a) else a
 
 
-def _min_version(a: Optional[str], b: str) -> str:
+def _min_version(a: str | None, b: str) -> str:
     if a is None:
         return b
     return b if version_lt(b, a) else a
@@ -218,9 +217,9 @@ def _satisfies_alt(candidate: str, alt: str) -> bool:
     return True
 
 
-def _collect_php_constraints(info: ProjectInfo) -> List[Tuple[str, str]]:
+def _collect_php_constraints(info: ProjectInfo) -> list[tuple[str, str]]:
     """Collect (source, constraint) pairs from lock packages."""
-    out: List[Tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
     for pkg in info.locked_packages:
         req = pkg.get("require", {}) or {}
         php = req.get("php")
@@ -232,11 +231,11 @@ def _collect_php_constraints(info: ProjectInfo) -> List[Tuple[str, str]]:
 def resolve_php_version(
     project_path: str,
     info: ProjectInfo,
-    requested: Optional[str] = None,
+    requested: str | None = None,
     profile: str = "dev",
     force_eol: bool = False,
 ) -> PhpResolution:
-    warnings: List[str] = []
+    warnings: list[str] = []
 
     # 1. Explicit request / pin files / platform config
     if requested:
@@ -252,17 +251,30 @@ def resolve_php_version(
     if info.php_constraint_platform:
         v = normalize_php_version(info.php_constraint_platform)
         if v:
-            return _finalize(v, f"Used PHP {v} from composer.json config.platform.php.", "pin", warnings, profile, force_eol)
+            return _finalize(v, f"Used PHP {v} from composer.json config.platform.php (explicit platform pin).", "pin", warnings, profile, force_eol)
+
+    if info.php_constraint_lock_platform:
+        v = normalize_php_version(info.php_constraint_lock_platform)
+        if v:
+            return _finalize(
+                v,
+                f"Used PHP {v} from composer.lock platform.php={info.php_constraint_lock_platform} "
+                "(resolved platform pin takes precedence over package constraints).",
+                "pin",
+                warnings,
+                profile,
+                force_eol,
+            )
 
     # 2. composer.lock intersection
     constraints = _collect_php_constraints(info)
     if constraints:
         candidates = [v for v in PHP_SUPPORTED if version_gte(v, "8.0")]
         # Also consider 8.5 as known
-        satisfying: List[str] = []
-        min_floor: Optional[str] = None
-        max_ceiling: Optional[str] = None
-        for name, constraint in constraints:
+        satisfying: list[str] = []
+        min_floor: str | None = None
+        max_ceiling: str | None = None
+        for _, constraint in constraints:
             cmin, cmax = _parse_constraint_min_max(constraint)
             if cmin and cmin != "0.0":
                 min_floor = _max_version(min_floor, cmin)
@@ -270,7 +282,7 @@ def resolve_php_version(
                 max_ceiling = _min_version(max_ceiling, cmax)
         for cand in candidates:
             ok = True
-            for name, constraint in constraints:
+            for _, constraint in constraints:
                 if not _satisfies(cand, constraint):
                     ok = False
                     break
@@ -322,7 +334,7 @@ def resolve_php_version(
     return _finalize(PHP_DEFAULT, f"Chose PHP {PHP_DEFAULT} as safe default (no pin/lock/framework constraint found).", "default", warnings, profile, force_eol)
 
 
-def _finalize(version: str, reason: str, source: str, warnings: List[str], profile: str, force_eol: bool) -> PhpResolution:
+def _finalize(version: str, reason: str, source: str, warnings: list[str], profile: str, force_eol: bool) -> PhpResolution:
     eol = version in PHP_EOL
     if eol:
         msg = f"PHP {version} is end-of-life (no security support)."

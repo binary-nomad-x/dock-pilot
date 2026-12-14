@@ -1,106 +1,113 @@
-"""PHP extension inference (read-only)."""
+"""PHP extension inference (read-only, zero-hallucination).
+
+Only explicit ``ext-*`` requirements are installed:
+  * composer.json ``require`` / ``require-dev``
+  * ``require`` blocks in composer.lock packages
+  * laravel/framework's own upstream requirements (or its locked require block)
+  * the explicitly selected database driver
+
+Package names are never used to guess extensions. A package that *suggests* an
+extension is not a reason to install it.
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Set
 
-from ..knowledge.matrix import BASE_EXTENSIONS, DB_DRIVER_MAP, PACKAGE_EXTENSION_MAP
+from ..knowledge.matrix import (
+    DB_DRIVER_MAP,
+    LARAVEL_CORE_EXTENSIONS_BY_MAJOR,
+)
 from .project import ProjectInfo
+
+# Bundled into PHP 8.0+ and cannot/should not be installed separately.
+_BUNDLED_EXTENSIONS = {"json", "pcre", "standard", "core"}
 
 
 @dataclass
 class ExtensionResult:
-    extensions: List[str]
-    reasons: Dict[str, str] = field(default_factory=dict)  # ext -> reason
-    notes: List[str] = field(default_factory=list)
+    extensions: list[str]
+    reasons: dict[str, str] = field(default_factory=dict)  # ext -> human-readable why
+    notes: list[str] = field(default_factory=list)
 
 
-def _add(exts: Dict[str, str], name: str, reason: str) -> None:
-    name = name.strip().lower()
-    if not name:
+def _add(exts: dict[str, str], name: str, reason: str) -> None:
+    ext = name.strip().lower()
+    if not ext or ext in _BUNDLED_EXTENSIONS:
         return
-    if name not in exts:
-        exts[name] = reason
-    # keep first reason (most direct) but could append; keep simple
+    if ext not in exts:
+        exts[ext] = reason
+
+
+def _explicit_lock_requirements(info: ProjectInfo) -> dict[str, str]:
+    """Return ext -> reason from every locked package's require block."""
+    found: dict[str, str] = {}
+    for pkg in info.locked_packages + info.locked_packages_dev:
+        name = str(pkg.get("name") or "?")
+        require = pkg.get("require", {}) or {}
+        if not isinstance(require, dict):
+            continue
+        for requirement in require:
+            if isinstance(requirement, str) and requirement.startswith("ext-"):
+                _add(found, requirement[4:], f"Explicitly required by locked package {name} ({requirement}).")
+    return found
+
+
+def _laravel_core_requirements(info: ProjectInfo) -> dict[str, str]:
+    """Return ext -> reason from laravel/framework only, not from guesses."""
+    found: dict[str, str] = {}
+    framework = next((p for p in info.locked_packages if p.get("name") == "laravel/framework"), None)
+    if framework:
+        require = framework.get("require", {}) or {}
+        version = str(framework.get("version") or "locked version")
+        if isinstance(require, dict):
+            for requirement in require:
+                if isinstance(requirement, str) and requirement.startswith("ext-"):
+                    _add(found, requirement[4:], f"Explicitly required by laravel/framework {version} ({requirement}).")
+        if found:
+            return found
+
+    major = info.laravel_major
+    if major in LARAVEL_CORE_EXTENSIONS_BY_MAJOR:
+        for ext in LARAVEL_CORE_EXTENSIONS_BY_MAJOR[major]:
+            _add(
+                found,
+                ext,
+                f"Explicitly required by Laravel {major}.x core composer.json (ext-{ext}); "
+                "no composer.lock framework requirement was available.",
+            )
+    return found
 
 
 def detect_extensions(info: ProjectInfo, db_driver: str | None = None) -> ExtensionResult:
-    exts: Dict[str, str] = {}
+    exts: dict[str, str] = {}
 
-    # Base
-    for e in BASE_EXTENSIONS:
-        _add(exts, e, "Required by Laravel core.")
+    # 1. Explicit composer.json requirements.
+    for name in info.packages + info.packages_dev:
+        if isinstance(name, str) and name.startswith("ext-"):
+            _add(exts, name[4:], f"Explicitly required by composer.json ({name}).")
 
-    # DB driver
+    # 2. Explicit requirements in the resolved dependency graph.
+    for ext, reason in _explicit_lock_requirements(info).items():
+        _add(exts, ext, reason)
+
+    # 3. laravel/framework's own requirements (locked, else upstream per-major).
+    for ext, reason in _laravel_core_requirements(info).items():
+        _add(exts, ext, reason)
+
+    # 4. Explicitly selected database driver.
     driver = (db_driver or "").lower()
     if driver in DB_DRIVER_MAP:
-        db_ext = DB_DRIVER_MAP[driver]["ext"]
-        _add(exts, db_ext, f"Required for {driver} database driver ({DB_DRIVER_MAP[driver]['service']}).")
-        if driver in ("mysql", "mariadb"):
-            _add(exts, "pdo_mysql", f"Required for {driver} database driver.")
-        elif driver in ("pgsql", "postgres", "postgresql"):
-            _add(exts, "pdo_pgsql", "Required for PostgreSQL database driver.")
-        elif driver == "sqlite":
-            _add(exts, "pdo_sqlite", "Required for SQLite database driver.")
-        elif driver == "sqlsrv":
-            _add(exts, "pdo_sqlsrv", "Required for SQL Server database driver.")
-            _add(exts, "sqlsrv", "Required for SQL Server database driver.")
+        meta = DB_DRIVER_MAP[driver]
+        _add(exts, meta["ext"], f"Required by the selected {driver} database driver ({meta['service']}).")
+        _add(exts, "pdo", f"PDO is required to use the selected {driver} database driver.")
+        if driver == "sqlsrv":
+            _add(exts, "sqlsrv", "Required by the selected SQL Server database driver.")
 
-    # ext-* from composer.json require/require-dev
-    all_requires: Dict[str, str] = {}
-    # composer.json
-    # we only have package names in info; re-read not allowed here (detection reads disk? project.py did)
-    # but this module is "detection" - it's fine to be pure given info; but we need ext-* keys.
-    # info.packages contains keys like "ext-gd"? yes if present in require.
-    for name in info.packages + info.packages_dev:
-        if name.startswith("ext-"):
-            ext = name[4:]
-            _add(exts, ext, f"Explicitly required by composer.json ({name}).")
-
-    # ext-* from composer.lock platform requirements
-    for pkg in info.locked_packages + info.locked_packages_dev:
-        req = pkg.get("require", {}) or {}
-        for name in req.keys():
-            if isinstance(name, str) and name.startswith("ext-"):
-                ext = name[4:]
-                _add(exts, ext, f"Required by locked package {pkg.get('name','?')} ({name}).")
-
-    # Package heuristics (check both composer.json and lock names)
-    known_names: Set[str] = {p.lower() for p in info.packages + info.packages_dev}
-    for pkg in info.locked_packages + info.locked_packages_dev:
-        n = pkg.get("name")
-        if isinstance(n, str):
-            known_names.add(n.lower())
-
-    for needle, ext_list, reason in PACKAGE_EXTENSION_MAP:
-        needle_l = needle.lower()
-        matched = False
-        if needle_l.startswith("ext-"):
-            # handled above
-            continue
-        # exact or prefix match
-        for name in known_names:
-            if name == needle_l or name.startswith(needle_l):
-                matched = True
-                break
-        if matched:
-            for e in ext_list:
-                _add(exts, e, reason)
-
-    # Special case: if redis service will be used, ensure redis ext
-    # (service detection happens separately; planner can add; but be helpful here)
-    if "predis/predis" in known_names or "phpredis" in known_names:
-        _add(exts, "redis", "Redis client package detected.")
-
-    # imagick note
-    notes: List[str] = []
+    notes: list[str] = []
     if "imagick" in exts:
-        notes.append("imagick requires libmagickwand-dev and pecl install imagick; build may be slower.")
-    if "pdo_sqlsrv" in exts or "sqlsrv" in exts:
-        notes.append("SQL Server extensions (sqlsrv/pdo_sqlsrv) require Microsoft ODBC drivers and are best supported on Debian/Ubuntu-based images (not Alpine).")
+        notes.append("imagick requires libmagickwand-dev and pecl installation; the build may be slower.")
+    if {"pdo_sqlsrv", "sqlsrv"} & set(exts):
+        notes.append("SQL Server extensions require Microsoft ODBC drivers and are best supported on Debian/Ubuntu-based images (not Alpine).")
 
-    # Normalize / dedupe / sort
-    # Remove 'pdo' duplicates side effects; keep pdo as base.
-    # If pdo_mysql present, also no need for mysqli but harmless; keep if explicit.
-    final = sorted(exts.keys())
+    final = sorted(exts)
     return ExtensionResult(extensions=final, reasons={k: exts[k] for k in final}, notes=notes)

@@ -1,0 +1,76 @@
+{
+  "product": "Dock Pilot",
+  "repository": "binary-nomad-x/dock-pilot",
+  "cli": "dockpilot",
+  "python_module": "dock_pilot",
+  "compatibility_entrypoint": "python main.py",
+  "supported_laravel": "8-13",
+  "supported_php": "8.0-8.5",
+  "python_floor": "3.10",
+  "default_runtime": "fpm",
+  "default_base_os": "alpine",
+  "glibc_overrides": [
+    "sqlsrv",
+    "pdo_sqlsrv",
+    "browsershot/chromium",
+    "prisma"
+  ],
+  "octane_policy": {
+    "default": "fpm",
+    "max_requests": 500,
+    "state_leak_warning": true,
+    "forces_glibc": false
+  },
+  "extension_policy": {
+    "mode": "zero-hallucination",
+    "allowed_evidence": [
+      "laravel/framework composer requirements",
+      "composer.json ext-* requirements",
+      "composer.lock ext-* requirements",
+      "selected database driver"
+    ],
+    "package_name_inference": false
+  },
+  "secret_policy": {
+    "reads": [
+      "env keys",
+      "safe non-secret selectors"
+    ],
+    "copies_values_into_generated_files": false,
+    "generated_env_example": ".env.docker.example"
+  },
+  "hard_rules": {
+    "detection_writes": false,
+    "planning_reads_disk": false,
+    "generation_uses_only_build_plan": true,
+    "every_decision_has_reason": true
+  },
+  "ai_context_layer": [
+    "AGENTS.md",
+    "docs/ai-context/infrastructure-decisions.md",
+    "docs/ai-context/project-metadata.json"
+  ],
+  "generated_artifacts": [
+    "Dockerfile",
+    "docker-compose.yml",
+    "docker-compose.dev.yml",
+    "docker/nginx.conf",
+    "docker/php.ini",
+    "docker/www.conf",
+    "docker/xdebug.ini",
+    "docker/entrypoint.sh",
+    ".env.docker.example",
+    ".dockerignore",
+    ".gitattributes",
+    "Makefile",
+    "DOCKER_README.md",
+    "AGENTS.md",
+    "docs/ai-context/infrastructure-decisions.md",
+    "docs/ai-context/project-metadata.json"
+  ],
+  "image_tags_verified_on": "2026-12-14",
+  "notes": [
+    "The generator writes AI context files before Docker configuration.",
+    "minio/minio is not available on Docker Hub; a verified Rancher mirror tag is used."
+  ]
+}

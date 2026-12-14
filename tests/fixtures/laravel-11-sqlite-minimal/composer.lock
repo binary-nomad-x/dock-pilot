@@ -1,0 +1,22 @@
+{
+  "_readme": [
+    "fixture"
+  ],
+  "content-hash": "fixture11",
+  "packages": [
+    {
+      "name": "laravel/framework",
+      "version": "v11.31.0",
+      "require": {
+        "php": "^8.2",
+        "ext-ctype": "*",
+        "ext-filter": "*",
+        "ext-mbstring": "*",
+        "ext-session": "*",
+        "ext-tokenizer": "*"
+      }
+    }
+  ],
+  "packages-dev": [],
+  "platform": {}
+}
