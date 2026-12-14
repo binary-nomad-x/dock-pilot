@@ -2,13 +2,10 @@
 from __future__ import annotations
 
 import os
-import re
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
 
 from ..knowledge.matrix import DB_DRIVER_MAP
 from .project import ProjectInfo
-
 
 # Non-secret selector keys we may read values from (from .env.example or .env).
 # We NEVER read/store secrets (passwords, keys, tokens).
@@ -27,6 +24,8 @@ _SAFE_SELECTOR_KEYS = {
     "PUSHER_HOST", "PUSHER_PORT",
     "REVERB_HOST", "REVERB_PORT",
     "APP_ENV",
+    "SHARED_HOSTING",
+    "IS_SHARED_HOSTING",
 }
 
 
@@ -46,22 +45,23 @@ class ServiceResult:
     needs_minio: bool = False
     needs_reverb: bool = False
     needs_horizon: bool = False
-    search_driver: Optional[str] = None
-    storage_disk: Optional[str] = None
-    broadcast_driver: Optional[str] = None
-    cache_driver: Optional[str] = None
-    session_driver: Optional[str] = None
-    reasons: List[str] = field(default_factory=list)
-    warnings: List[str] = field(default_factory=list)
-    env_selectors: Dict[str, str] = field(default_factory=dict)  # safe keys only
+    search_driver: str | None = None
+    storage_disk: str | None = None
+    broadcast_driver: str | None = None
+    cache_driver: str | None = None
+    session_driver: str | None = None
+    shared_hosting_safe: bool = False
+    reasons: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    env_selectors: dict[str, str] = field(default_factory=dict)  # safe keys only
 
 
-def _read_selectors(path: str) -> Dict[str, str]:
-    out: Dict[str, str] = {}
+def _read_selectors(path: str) -> dict[str, str]:
+    out: dict[str, str] = {}
     if not os.path.exists(path):
         return out
     try:
-        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+        with open(path, encoding="utf-8", errors="ignore") as f:
             for line in f:
                 line = line.strip()
                 if not line or line.startswith("#") or "=" not in line:
@@ -85,7 +85,7 @@ def detect_services(info: ProjectInfo, project_path: str) -> ServiceResult:
     env_example = os.path.join(project_path, ".env.example")
     env_file = os.path.join(project_path, ".env")
 
-    selectors: Dict[str, str] = {}
+    selectors: dict[str, str] = {}
     source = None
     if os.path.exists(env_example):
         selectors = _read_selectors(env_example)
@@ -225,5 +225,19 @@ def detect_services(info: ProjectInfo, project_path: str) -> ServiceResult:
         res.warnings.append(f"DB_HOST is '{db_host}' in env; generated compose uses service name 'db' (or driver-specific). Update .env accordingly.")
     elif db_host in ("127.0.0.1", "localhost"):
         res.reasons.append(f"DB_HOST={db_host} detected; in Docker it should be the DB service name (e.g. 'db'). .env.docker.example will show this.")
+
+    # Shared-hosting-safe profile: no DB container, no redis, local disk, sync queue.
+    shared_flag = selectors.get("SHARED_HOSTING") or selectors.get("IS_SHARED_HOSTING")
+    if shared_flag and str(shared_flag).lower() in ("1", "true", "yes", "on"):
+        res.shared_hosting_safe = True
+        res.reasons.append("Shared hosting flag detected; keeping the stack unprivileged (no root-required sidecars).")
+    elif (
+        res.db_driver == "sqlite"
+        and not uses_redis
+        and queue in ("sync", "database")
+        and (res.storage_disk in (None, "local", "public"))
+    ):
+        res.shared_hosting_safe = True
+        res.reasons.append("SQLite + local disk + sync/database queue detected; stack is shared-hosting-safe (no privileged sidecars).")
 
     return res

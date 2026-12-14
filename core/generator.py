@@ -4,9 +4,11 @@ Creates Dockerfile, docker-compose.yml, and other configuration files.
 """
 
 import os
-from typing import Dict, Any
+from typing import Any
+
 from jinja2 import Environment, FileSystemLoader
-from .utils import print_success, print_info, get_line_ending
+
+from .utils import get_line_ending, print_info, print_success
 
 
 class DockerGenerator:
@@ -15,7 +17,7 @@ class DockerGenerator:
     Uses Jinja2 templates for flexible file generation.
     """
     
-    def __init__(self, config: Dict[str, Any], output_path: str):
+    def __init__(self, config: dict[str, Any], output_path: str):
         """
         Initialize generator with configuration and output path.
         

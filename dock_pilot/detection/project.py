@@ -5,44 +5,45 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 @dataclass
 class ProjectInfo:
     is_laravel: bool = False
-    laravel_version: Optional[str] = None  # e.g. "11.x"
-    laravel_major: Optional[int] = None
+    laravel_version: str | None = None  # e.g. "11.x"
+    laravel_major: int | None = None
     app_name: str = "laravel"
-    php_constraint_composer_json: Optional[str] = None
-    php_constraint_platform: Optional[str] = None
-    packages: List[str] = field(default_factory=list)  # composer.json require keys
-    packages_dev: List[str] = field(default_factory=list)
-    locked_packages: List[Dict[str, Any]] = field(default_factory=list)  # name, version, require
-    locked_packages_dev: List[Dict[str, Any]] = field(default_factory=list)
+    php_constraint_composer_json: str | None = None
+    php_constraint_platform: str | None = None  # composer.json config.platform.php
+    php_constraint_lock_platform: str | None = None  # composer.lock platform.php
+    packages: list[str] = field(default_factory=list)  # composer.json require keys
+    packages_dev: list[str] = field(default_factory=list)
+    locked_packages: list[dict[str, Any]] = field(default_factory=list)  # name, version, require
+    locked_packages_dev: list[dict[str, Any]] = field(default_factory=list)
     has_artisan: bool = False
     has_composer_json: bool = False
     has_composer_lock: bool = False
-    env_keys: List[str] = field(default_factory=list)  # keys only, no values
-    env_example_keys: List[str] = field(default_factory=list)
-    reasons: List[str] = field(default_factory=list)
+    env_keys: list[str] = field(default_factory=list)  # keys only, no values
+    env_example_keys: list[str] = field(default_factory=list)
+    reasons: list[str] = field(default_factory=list)
 
 
-def _read_json(path: str) -> Optional[Dict[str, Any]]:
+def _read_json(path: str) -> dict[str, Any] | None:
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             return json.load(f)
     except Exception:
         return None
 
 
-def _read_env_keys(path: str) -> List[str]:
+def _read_env_keys(path: str) -> list[str]:
     """Read KEY names only. Never return values."""
-    keys: List[str] = []
+    keys: list[str] = []
     if not os.path.exists(path):
         return keys
     try:
-        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+        with open(path, encoding="utf-8", errors="ignore") as f:
             for line in f:
                 line = line.strip()
                 if not line or line.startswith("#"):
@@ -56,7 +57,7 @@ def _read_env_keys(path: str) -> List[str]:
     return keys
 
 
-def _parse_laravel_major(version: str) -> Optional[int]:
+def _parse_laravel_major(version: str) -> int | None:
     # version like "^11.0", "11.*", "v11.2.3", "12.x-dev"
     m = re.search(r"(\d+)", version or "")
     if not m:
@@ -91,6 +92,15 @@ def detect_project(project_path: str) -> ProjectInfo:
     config = composer.get("config", {}) or {}
     platform = config.get("platform", {}) or {}
     info.php_constraint_platform = platform.get("php")
+
+    # composer.lock records the resolved runtime platform. It is a stronger pin
+    # than package constraints and must be read before choosing a PHP image.
+    lock_platform = lock.get("platform", {}) or {}
+    lock_overrides = lock.get("platform-overrides", {}) or {}
+    if isinstance(lock_platform, dict):
+        info.php_constraint_lock_platform = lock_platform.get("php")
+    if not info.php_constraint_lock_platform and isinstance(lock_overrides, dict):
+        info.php_constraint_lock_platform = lock_overrides.get("php")
 
     # lock packages
     for pkg in (lock.get("packages", []) or []):

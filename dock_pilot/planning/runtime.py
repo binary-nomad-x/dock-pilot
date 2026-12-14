@@ -2,18 +2,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import List
 
-from . import __doc__  # noqa
 from ..detection.project import ProjectInfo
+from . import __doc__  # noqa
 
 
 @dataclass
 class RuntimeDecision:
     runtime: str  # fpm|frankenphp|octane
     web_server: str  # nginx|caddy|frankenphp|none
-    reasons: List[str] = field(default_factory=list)
-    warnings: List[str] = field(default_factory=list)
+    reasons: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
     octane_server: str = "frankenphp"  # when runtime==octane
     max_requests: int = 500
 

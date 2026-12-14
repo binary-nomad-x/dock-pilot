@@ -5,7 +5,7 @@ import argparse
 import os
 import sys
 import warnings
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from .config import Config, ConfigError, load_config_from_env
 from .detection.extensions import detect_extensions
@@ -199,14 +199,14 @@ def cmd_generate(args: argparse.Namespace) -> int:
                 print(r.diff)
 
     _print_header("Next steps")
-    print(f"  1. cp .env.docker.example .env.docker")
-    print(f"  2. docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile dev up --build -d")
-    print(f"  3. docker compose exec app php artisan key:generate --show  # paste into .env.docker")
+    print("  1. cp .env.docker.example .env.docker")
+    print("  2. docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile dev up --build -d")
+    print("  3. docker compose exec app php artisan key:generate --show  # paste into .env.docker")
     print(f"  4. Open http://localhost:{plan.app_port}")
     return EXIT_OK
 
 
-def _run_cmd(cmd: List[str]) -> tuple[int, str]:
+def _run_cmd(cmd: list[str]) -> tuple[int, str]:
     import subprocess
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, shell=False)
@@ -281,7 +281,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
             print(_red(f"  FAIL build/up: {out}"))
             return EXIT_VALIDATION
         # health check
-        import time, urllib.request
+        import time
+        import urllib.request
         health_url = f"http://localhost:{cfg.app_port}/up"
         healthy = False
         for _ in range(30):
@@ -320,6 +321,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp_scan = sub.add_parser("scan", help="Analyze project and print intelligence report")
     add_common(sp_scan)
+    # Accepted for CLI compatibility; scan is always non-interactive.
+    sp_scan.add_argument("--no-interactive", action="store_true", help="Accepted for compatibility (scan never prompts)")
     sp_scan.set_defaults(func=cmd_scan)
 
     sp_gen = sub.add_parser("generate", help="Generate Docker files")
@@ -342,7 +345,7 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     # show deprecation warnings once
     warnings.simplefilter("default", DeprecationWarning)
     parser = build_parser()

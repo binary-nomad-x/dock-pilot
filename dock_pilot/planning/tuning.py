@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List
 
 
 @dataclass
@@ -39,10 +38,12 @@ class ServiceMemory:
 class TuningResult:
     fpm: FpmTuning
     opcache: OpcacheTuning
-    service_memory: List[ServiceMemory] = field(default_factory=list)
+    service_memory: list[ServiceMemory] = field(default_factory=list)
     total_mb: int = 0
     budget_mb: int = 2048
-    warnings: List[str] = field(default_factory=list)
+    cpu_estimate_vcpu: dict[str, float] = field(default_factory=dict)
+    total_vcpu: float = 0.0
+    warnings: list[str] = field(default_factory=list)
 
 
 def compute_fpm(budget_mb: int, avg_proc_mb: int = 64) -> FpmTuning:
@@ -93,10 +94,10 @@ def compute_opcache(profile: str, php_version: str) -> OpcacheTuning:
     )
 
 
-def compute_service_memory(services: List[str], budget_mb: int) -> List[ServiceMemory]:
+def compute_service_memory(services: list[str], budget_mb: int) -> list[ServiceMemory]:
     """Allocate modest per-service memory hints (not hard docker limits, but guidance/tuning)."""
     # Baseline suggestions; actual docker limits set as a fraction.
-    defaults: Dict[str, int] = {
+    defaults: dict[str, int] = {
         "app": 0,  # computed separately
         "nginx": 32,
         "mysql": 256,
@@ -113,7 +114,7 @@ def compute_service_memory(services: List[str], budget_mb: int) -> List[ServiceM
         "horizon": 128,
         "node": 256,
     }
-    result: List[ServiceMemory] = []
+    result: list[ServiceMemory] = []
     for s in services:
         mb = defaults.get(s, 64)
         # scale down for small budgets
@@ -130,12 +131,38 @@ def compute_service_memory(services: List[str], budget_mb: int) -> List[ServiceM
     return result
 
 
-def compute_tuning(services: List[str], budget_mb: int, profile: str, php_version: str, avg_proc_mb: int = 64) -> TuningResult:
+def compute_cpu_estimates(services: list[str], fpm: FpmTuning) -> dict[str, float]:
+    """Conservative CPU guidance in vCPU equivalents (not hard limits)."""
+    cpu: dict[str, float] = {"app": round(max(0.25, fpm.max_children / 8.0), 2)}
+    hints = {
+        "nginx": 0.10,
+        "mysql": 0.50,
+        "mariadb": 0.50,
+        "pgsql": 0.50,
+        "redis": 0.10,
+        "meilisearch": 0.25,
+        "typesense": 0.25,
+        "minio": 0.20,
+        "mailpit": 0.05,
+        "reverb": 0.15,
+        "worker": 0.25,
+        "scheduler": 0.05,
+        "horizon": 0.25,
+        "node": 0.25,
+    }
+    for s in services:
+        cpu[s] = hints.get(s, 0.10)
+    return cpu
+
+
+def compute_tuning(services: list[str], budget_mb: int, profile: str, php_version: str, avg_proc_mb: int = 64) -> TuningResult:
     fpm = compute_fpm(budget_mb, avg_proc_mb=avg_proc_mb)
     opcache = compute_opcache(profile, php_version)
     svc_mem = compute_service_memory(services, budget_mb)
+    cpu = compute_cpu_estimates(services, fpm)
     total = fpm.reserved_mb + sum(s.mb for s in svc_mem)
-    warnings: List[str] = []
+    total_cpu = round(sum(cpu.values()), 2)
+    warnings: list[str] = []
     if total > budget_mb:
         warnings.append(
             f"Estimated memory allocation ({total}MB) exceeds budget ({budget_mb}MB). Consider raising --memory-budget or reducing services."
@@ -146,5 +173,7 @@ def compute_tuning(services: List[str], budget_mb: int, profile: str, php_versio
         service_memory=svc_mem,
         total_mb=total,
         budget_mb=budget_mb,
+        cpu_estimate_vcpu=cpu,
+        total_vcpu=total_cpu,
         warnings=warnings,
     )

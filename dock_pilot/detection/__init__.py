@@ -1,8 +1,8 @@
-from .project import detect_project
-from .php import resolve_php_version
 from .extensions import detect_extensions
-from .services import detect_services
 from .frontend import detect_frontend
+from .php import resolve_php_version
+from .project import detect_project
+from .services import detect_services
 
 __all__ = [
     "detect_project",

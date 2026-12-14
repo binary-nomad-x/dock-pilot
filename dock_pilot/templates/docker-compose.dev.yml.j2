@@ -72,6 +72,11 @@ services:
       - ./:/var/www/html
       - node_modules_data:/var/www/html/node_modules
     profiles: ["dev"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:5173/ >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
     networks:
       - appnet
 {% endif %}

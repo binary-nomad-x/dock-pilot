@@ -5,7 +5,6 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
-from typing import List, Optional
 
 
 @dataclass
@@ -16,20 +15,22 @@ class FrontendResult:
     node_version: str = "22"
     build_command: str = ""
     install_command: str = ""
-    reasons: List[str] = field(default_factory=list)
+    prisma: bool = False  # prisma/schema.prisma or prisma package present
+    tailwind_v4: bool = False  # @tailwindcss/vite / tailwindcss v4 present
+    reasons: list[str] = field(default_factory=list)
 
 
-def _read_json(path: str) -> Optional[dict]:
+def _read_json(path: str) -> dict | None:
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             return json.load(f)
     except Exception:
         return None
 
 
-def _read_text(path: str) -> Optional[str]:
+def _read_text(path: str) -> str | None:
     try:
-        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+        with open(path, encoding="utf-8", errors="ignore") as f:
             return f.read().strip()
     except Exception:
         return None
@@ -38,8 +39,14 @@ def _read_text(path: str) -> Optional[str]:
 def detect_frontend(project_path: str) -> FrontendResult:
     res = FrontendResult()
     pkg_path = os.path.join(project_path, "package.json")
+    if os.path.exists(os.path.join(project_path, "prisma", "schema.prisma")):
+        res.prisma = True
+        res.has_node = True
+        res.reasons.append("Prisma schema detected; Prisma client generation will run in the Node asset stage.")
+
     if not os.path.exists(pkg_path):
-        res.reasons.append("No package.json found; frontend build stage will be skipped.")
+        if not res.prisma:
+            res.reasons.append("No package.json found; frontend build stage will be skipped.")
         return res
 
     res.has_node = True
@@ -60,6 +67,19 @@ def detect_frontend(project_path: str) -> FrontendResult:
     else:
         res.bundler = "none"
         res.reasons.append("package.json found but no Vite/Mix detected; skipping asset build stage.")
+
+    # Modern PHP/JS stack signals (detected, not guessed).
+    if "prisma" in deps or "@prisma/client" in deps or res.prisma:
+        res.prisma = True
+        res.reasons.append("Prisma dependency detected; keeping Node tooling for `prisma generate` during build.")
+    if "@tailwindcss/vite" in deps:
+        res.tailwind_v4 = True
+        res.reasons.append("Tailwind CSS v4 (@tailwindcss/vite) detected; Vite build stage will emit hashed CSS.")
+    elif "tailwindcss" in deps:
+        tw = str(deps.get("tailwindcss", ""))
+        if tw.startswith(("^4", "~4", "4")) or tw == "*":
+            res.tailwind_v4 = True
+            res.reasons.append("Tailwind CSS v4 detected in package.json; no PostCSS config generation needed.")
 
     # package manager by lockfile
     if os.path.exists(os.path.join(project_path, "bun.lockb")) or os.path.exists(os.path.join(project_path, "bun.lock")):

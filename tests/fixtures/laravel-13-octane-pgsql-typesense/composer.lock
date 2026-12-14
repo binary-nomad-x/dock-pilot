@@ -1,0 +1,54 @@
+{
+  "_readme": [
+    "fixture"
+  ],
+  "content-hash": "fixture13",
+  "packages": [
+    {
+      "name": "laravel/framework",
+      "version": "v13.0.0",
+      "require": {
+        "php": "^8.3",
+        "ext-ctype": "*",
+        "ext-filter": "*",
+        "ext-mbstring": "*",
+        "ext-session": "*",
+        "ext-tokenizer": "*"
+      }
+    },
+    {
+      "name": "laravel/octane",
+      "version": "v2.6.0",
+      "require": {
+        "php": "^8.1",
+        "ext-pcntl": "*"
+      }
+    },
+    {
+      "name": "laravel/scout",
+      "version": "v10.11.0",
+      "require": {
+        "php": "^8.0"
+      }
+    },
+    {
+      "name": "typesense/typesense-php",
+      "version": "v4.9.3",
+      "require": {
+        "php": "^8.1",
+        "ext-json": "*"
+      }
+    },
+    {
+      "name": "symfony/uid",
+      "version": "v7.2.0",
+      "require": {
+        "php": ">=8.2"
+      }
+    }
+  ],
+  "packages-dev": [],
+  "platform": {
+    "php": "8.3.0"
+  }
+}

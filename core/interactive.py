@@ -3,9 +3,11 @@ Interactive CLI Module.
 Handles user questions and choices using questionary library.
 """
 
+from typing import Any
+
 import questionary
-from typing import Dict, Any, Optional
-from .utils import print_info, print_header, format_size, check_docker_image
+
+from .utils import check_docker_image, print_header, print_info
 
 
 class InteractiveWizard:
@@ -42,12 +44,12 @@ class InteractiveWizard:
         }
     }
     
-    def __init__(self, config: Dict[str, Any]):
+    def __init__(self, config: dict[str, Any]):
         """Initialize wizard with current configuration."""
         self.config = config
-        self.user_choices: Dict[str, Any] = {}
+        self.user_choices: dict[str, Any] = {}
     
-    def run(self) -> Dict[str, Any]:
+    def run(self) -> dict[str, Any]:
         """
         Run interactive wizard to collect all user preferences.
         Returns dictionary with user choices merged into config.

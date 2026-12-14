@@ -1,0 +1,14 @@
+{
+  "name": "acme/vite-redis-app",
+  "type": "project",
+  "require": {
+    "php": "^8.1",
+    "laravel/framework": "^10.10",
+    "laravel/sanctum": "^3.3",
+    "laravel/tinker": "^2.8",
+    "predis/predis": "^2.2"
+  },
+  "require-dev": {
+    "phpunit/phpunit": "^10.1"
+  }
+}

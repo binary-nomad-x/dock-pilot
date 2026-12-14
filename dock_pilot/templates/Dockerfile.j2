@@ -4,6 +4,8 @@
 
 #############################################
 # Stage: composer vendor
+# WHY: composer.json + lock are copied alone first so dependency layers cache
+# independently from application code. Scripts are deferred until full code exists.
 #############################################
 FROM composer:2 AS vendor
 WORKDIR /app
@@ -74,6 +76,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 {% endif %}
 
 # PHP extensions via mlocati installer
+# WHY: only composer-declared/Laravel-required extensions are installed; no hand-rolled
+# apt + docker-php-ext-install chains (they break across PHP minor versions).
 COPY --from=mlocati/php-extension-installer:2 /usr/bin/install-php-extensions /usr/local/bin/install-php-extensions
 RUN install-php-extensions {{ extensions | join(' ') }} opcache
 
@@ -94,6 +98,8 @@ COPY --from=assets /app/public/build /var/www/html/public/build
 RUN composer dump-autoload --optimize --classmap-authoritative --no-interaction --no-scripts || true
 
 # Permissions: only storage and bootstrap/cache writable
+# WHY: UID/GID 1000 matches www-data in official PHP images so bind mounts
+# on Linux/Windows/WAMP hosts stay writable without running the container as root.
 {% if php_base_os == 'alpine' %}
 RUN addgroup -g ${GID} appgroup || true \
     && adduser -D -u ${UID} -G appgroup appuser || true \

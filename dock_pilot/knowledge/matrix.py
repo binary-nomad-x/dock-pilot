@@ -6,10 +6,8 @@ This is the single source of truth for version/extension/service intelligence.
 """
 from __future__ import annotations
 
-from typing import Dict, List, Tuple
-
 # Laravel major version -> minimum PHP version (floor).
-LARAVEL_PHP_FLOORS: Dict[int, str] = {
+LARAVEL_PHP_FLOORS: dict[int, str] = {
     8: "8.0",
     9: "8.0",
     10: "8.1",
@@ -19,7 +17,7 @@ LARAVEL_PHP_FLOORS: Dict[int, str] = {
 }
 
 # PHP versions Dock Pilot knows about, ordered newest-first for selection.
-PHP_SUPPORTED: List[str] = ["8.5", "8.4", "8.3", "8.2", "8.1", "8.0"]
+PHP_SUPPORTED: list[str] = ["8.5", "8.4", "8.3", "8.2", "8.1", "8.0"]
 
 # EOL versions (no security support). Production should refuse these.
 PHP_EOL: set[str] = {"8.0", "8.1"}
@@ -30,11 +28,13 @@ PHP_DEFAULT: str = "8.3"
 # Upper bound we will recommend (current stable GA track).
 REASONABLE_PHP_MAX: str = "8.4"
 
-# Base image preference: bookworm slim by default.
-DEFAULT_BASE_OS = "bookworm"
+# Base image preference: Alpine by default unless a dependency requires glibc.
+# Verified against Docker Hub on 2026-12-14: php:{8.0..8.5}-fpm-alpine and
+# php:{8.3,8.4}-fpm-bookworm tags are active. See docs/DECISIONS.md.
+DEFAULT_BASE_OS = "alpine"
 
 # DB driver (from env/config) -> (composer ext, service kind, default port, healthcheck kind)
-DB_DRIVER_MAP: Dict[str, Dict[str, str]] = {
+DB_DRIVER_MAP: dict[str, dict[str, str]] = {
     "mysql": {
         "ext": "pdo_mysql",
         "service": "mysql",
@@ -86,73 +86,49 @@ DB_DRIVER_MAP: Dict[str, Dict[str, str]] = {
     },
 }
 
-# Base extensions every Laravel app needs.
-BASE_EXTENSIONS: List[str] = [
-    "bcmath",
-    "ctype",
-    "curl",
-    "dom",
-    "fileinfo",
-    "mbstring",
-    "openssl",
-    "pdo",
-    "tokenizer",
-    "xml",
-    "zip",
-]
+# Image tags verified against Docker Hub on 2026-12-14 (active tag_status).
+# MinIO removed its Docker Hub repository; the Rancher mirror tag below is active
+# on Docker Hub and is used instead of an unverifiable minio/minio tag.
+VERIFIED_IMAGES: dict[str, str] = {
+    "composer": "composer:2",
+    "node": "node:{version}-alpine",
+    "nginx": "nginx:1.27-alpine",
+    "php_fpm": "php:{version}-fpm-{os}",
+    "frankenphp": "dunglas/frankenphp:1-php{version}-{os}",
+    "mysql": "mysql:8.4",
+    "mariadb": "mariadb:11.4",
+    "pgsql": "postgres:17-alpine",
+    "sqlsrv": "mcr.microsoft.com/mssql/server:2022-latest",
+    "redis": "redis:7-alpine",
+    "meilisearch": "getmeili/meilisearch:v1.12",
+    "typesense": "typesense/typesense:27.1",
+    "mailpit": "axllent/mailpit:latest",
+    "minio": "rancher/mirrored-minio-minio:RELEASE.2023-07-07T07-13-57Z",
+    "minio_init": "rancher/mirrored-minio-mc:RELEASE.2023-06-28T21-54-17Z",
+}
 
-# Packages that imply PHP extensions. Tuple of (package_substring_or_exact, extensions, reason).
-# Matched case-insensitively against composer package names.
-PACKAGE_EXTENSION_MAP: List[Tuple[str, List[str], str]] = [
-    ("predis/predis", ["redis"], "predis/predis uses the Redis PHP extension for better performance (and is common alongside phpredis)."),
-    ("laravel/horizon", ["redis", "pcntl", "posix"], "laravel/horizon requires Redis and pcntl/posix for process control."),
-    ("laravel/octane", ["pcntl", "posix", "sockets"], "laravel/octane requires pcntl/posix/sockets for worker management."),
-    ("laravel/reverb", ["pcntl", "posix", "sockets"], "laravel/reverb websocket server needs process-control and socket extensions."),
-    ("spatie/image", ["exif", "gd"], "spatie/image needs gd (or imagick) and exif for image manipulation."),
-    ("intervention/image", ["gd", "exif"], "intervention/image needs gd and exif for image processing."),
-    ("intervention/image-laravel", ["gd", "exif"], "intervention/image-laravel needs gd and exif for image processing."),
-    ("maatwebsite/excel", ["zip", "gd"], "maatwebsite/excel needs zip and gd for spreadsheet import/export."),
-    ("phpoffice/phpspreadsheet", ["zip", "gd"], "phpspreadsheet needs zip and gd."),
-    ("spatie/laravel-pdf", ["gd"], "spatie/laravel-pdf/browsershot stack may need gd; chromium is handled separately."),
-    ("spatie/browsershot", ["exif"], "spatie/browsershot renders pages via chromium (handled separately)."),
-    ("pusher/pusher-php-server", ["curl"], "pusher SDK uses curl."),
-    ("pusher/pusher-http-laravel", ["curl"], "pusher SDK uses curl."),
-    ("guzzlehttp/guzzle", ["curl"], "guzzle requires curl."),
-    ("laravel/scout", [], "laravel/scout detected (search service inferred from driver/env)."),
-    ("meilisearch/meilisearch-php", [], "meilisearch PHP client detected."),
-    ("typesense/typesense-php", [], "typesense PHP client detected."),
-    ("algolia/algoliasearch-client-php", [], "algolia client detected (SaaS; no local service container)."),
-    ("league/flysystem-aws-s3-v3", [], "S3 flysystem driver detected (MinIO offered for local dev)."),
-    ("aws/aws-sdk-php", [], "AWS SDK detected (S3/SES etc. may be used)."),
-    ("laravel/socialite", ["curl"], "socialite uses HTTP clients requiring curl."),
-    ("laravel/passport", ["openssl"], "passport requires openssl."),
-    ("laravel/sanctum", [], "sanctum detected (no extra extension)."),
-    ("doctrine/dbal", ["pdo"], "doctrine/dbal uses PDO."),
-    ("barryvdh/laravel-dompdf", ["gd", "mbstring"], "dompdf needs gd and mbstring."),
-    ("simplesoftwareio/simple-qrcode", ["gd"], "qrcode generation needs gd."),
-    ("fakerphp/faker", ["intl"], "faker benefits from intl for localized data."),
-    ("nesbot/carbon", ["intl"], "carbon localization benefits from intl."),
-    ("laravel/tinker", [], "tinker detected (dev tool)."),
-    ("ext-intl", ["intl"], "intl extension explicitly required."),
-    ("ext-gmp", ["gmp"], "gmp extension explicitly required."),
-    ("ext-bcmath", ["bcmath"], "bcmath extension explicitly required."),
-    ("ext-pcntl", ["pcntl"], "pcntl extension explicitly required."),
-    ("ext-sockets", ["sockets"], "sockets extension explicitly required."),
-    ("ext-imagick", ["imagick"], "imagick extension explicitly required."),
-    ("ext-gd", ["gd"], "gd extension explicitly required."),
-    ("ext-redis", ["redis"], "redis extension explicitly required."),
-    ("ext-pdo_pgsql", ["pdo_pgsql"], "pdo_pgsql extension explicitly required."),
-    ("ext-pdo_mysql", ["pdo_mysql"], "pdo_mysql extension explicitly required."),
-    ("ext-sqlsrv", ["pdo_sqlsrv", "sqlsrv"], "sqlsrv extensions explicitly required."),
-    ("ext-mongodb", ["mongodb"], "mongodb extension explicitly required."),
-    ("ext-exif", ["exif"], "exif extension explicitly required."),
-    ("ext-soap", ["soap"], "soap extension explicitly required."),
-    ("ext-xsl", ["xsl"], "xsl extension explicitly required."),
-    ("ext-ldap", ["ldap"], "ldap extension explicitly required."),
-]
+# Explicit ext-* requirements from laravel/framework's own composer.json.
+# Verified against upstream 8.x–13.x branches on 2026-12-14. `json` is built into
+# PHP 8.0+, so it is documented here but filtered by the detector.
+LARAVEL_CORE_EXTENSIONS_BY_MAJOR: dict[int, list[str]] = {
+    8: ["json", "mbstring", "openssl"],
+    9: ["ctype", "filter", "hash", "mbstring", "openssl", "session", "tokenizer"],
+    10: ["ctype", "filter", "hash", "mbstring", "openssl", "session", "tokenizer"],
+    11: ["ctype", "filter", "hash", "mbstring", "openssl", "session", "tokenizer"],
+    12: ["ctype", "filter", "hash", "mbstring", "openssl", "session", "tokenizer"],
+    13: ["ctype", "filter", "hash", "mbstring", "openssl", "session", "tokenizer"],
+}
+
+# Backward-compatible alias. Extension detection uses the per-major map above;
+# this union is intentionally NOT an install list.
+BASE_EXTENSIONS: list[str] = sorted({e for exts in LARAVEL_CORE_EXTENSIONS_BY_MAJOR.values() for e in exts})
+
+# Zero-hallucination rule: no extension is inferred from a package name alone.
+# This constant is kept empty for compatibility with older callers.
+PACKAGE_EXTENSION_MAP: list[tuple[str, list[str], str]] = []
 
 # Packages that imply a service/container. (package, service_key, reason)
-PACKAGE_SERVICE_HINTS: List[Tuple[str, str, str]] = [
+PACKAGE_SERVICE_HINTS: list[tuple[str, str, str]] = [
     ("laravel/horizon", "redis", "Horizon uses Redis for queues/metrics."),
     ("laravel/octane", "octane", "Octane detected (runtime choice affected)."),
     ("laravel/scout", "search", "Scout detected (search driver determines service)."),
@@ -166,7 +142,7 @@ PACKAGE_SERVICE_HINTS: List[Tuple[str, str, str]] = [
 ]
 
 # Extensions that require system packages / special handling notes.
-EXTENSION_PACKAGES: Dict[str, Dict[str, List[str]]] = {
+EXTENSION_PACKAGES: dict[str, dict[str, list[str]]] = {
     # ext -> {"apt": [...], "apk": [...], "note": ...}
     "gd": {"apt": ["libpng-dev", "libjpeg-dev", "libfreetype6-dev", "libwebp-dev"], "apk": ["libpng-dev", "libjpeg-turbo-dev", "freetype-dev", "libwebp-dev"]},
     "zip": {"apt": ["libzip-dev", "unzip"], "apk": ["libzip-dev", "unzip"]},
@@ -192,7 +168,7 @@ EXTENSION_PACKAGES: Dict[str, Dict[str, List[str]]] = {
 }
 
 
-def php_major_minor(version: str) -> Tuple[int, int]:
+def php_major_minor(version: str) -> tuple[int, int]:
     """Parse '8.3' or '8.3.1' into (8,3)."""
     parts = version.strip().lstrip("^~>=<v ").split(".")
     try:

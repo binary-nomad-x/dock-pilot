@@ -4,9 +4,12 @@ Loads project configuration from wizard.env or .env file.
 """
 
 import os
-from typing import Dict, Any, Optional
+from typing import Any
+
 from dotenv import load_dotenv
+
 from .utils import print_info, print_success, print_warning
+
 
 class EnvWizard:
     """
@@ -14,12 +17,12 @@ class EnvWizard:
     Supports non-interactive mode.
     """
     
-    def __init__(self, config: Dict[str, Any], env_path: str):
+    def __init__(self, config: dict[str, Any], env_path: str):
         """Initialize with current config and path to env file."""
         self.config = config
         self.env_path = env_path
     
-    def run(self) -> Dict[str, Any]:
+    def run(self) -> dict[str, Any]:
         """
         Loads configuration from environment variables.
         Merges them into the existing config.

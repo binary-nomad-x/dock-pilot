@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import warnings
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from dotenv import load_dotenv
 
@@ -17,7 +17,7 @@ class ConfigError(ValueError):
     """Invalid configuration."""
 
 
-VALID_BASE_IMAGES = {"bookworm", "alpine", "debian", "ubuntu"}
+VALID_BASE_IMAGES = {"alpine", "bookworm", "debian", "ubuntu"}
 VALID_RUNTIMES = {"fpm", "frankenphp", "octane"}
 VALID_PROFILES = {"dev", "production"}
 VALID_DB_DRIVERS = {"mysql", "mariadb", "pgsql", "postgres", "postgresql", "sqlite", "sqlsrv"}
@@ -28,27 +28,27 @@ class Config:
     """User-provided configuration (from CLI flags / env file / wizard answers)."""
 
     project_path: str = "."
-    base_image: str = "bookworm"  # bookworm|alpine|debian|ubuntu
-    php_version: Optional[str] = None  # None => auto-detect
+    base_image: str = "alpine"  # alpine by default; planner overrides to bookworm when glibc is required
+    php_version: str | None = None  # None => auto-detect
     runtime: str = "fpm"  # fpm|frankenphp|octane
     profile: str = "dev"  # dev|production
-    db_driver: Optional[str] = None
+    db_driver: str | None = None
     db_name: str = "laravel"
     db_user: str = "laravel"
-    db_password: str = "secret"
-    db_port: Optional[str] = None
-    services: List[str] = field(default_factory=list)  # explicit service overrides/additions
+    db_password: str = "change-me"  # placeholder only; never a real secret
+    db_port: str | None = None
+    services: list[str] = field(default_factory=list)  # explicit service overrides/additions
     memory_budget_mb: int = 2048
     app_port: int = 8000
-    node_version: Optional[str] = None
+    node_version: str | None = None
     generate_makefile: bool = True
     generate_ci: bool = False
     force_eol: bool = False
     dry_run: bool = False
     no_interactive: bool = False
 
-    def validate(self) -> List[str]:
-        errors: List[str] = []
+    def validate(self) -> list[str]:
+        errors: list[str] = []
         if self.base_image not in VALID_BASE_IMAGES:
             errors.append(f"base_image must be one of {sorted(VALID_BASE_IMAGES)}")
         if self.runtime not in VALID_RUNTIMES:
@@ -76,13 +76,13 @@ class Config:
         return self.profile == "production"
 
 
-def _parse_bool(value: Optional[str], default: bool = False) -> bool:
+def _parse_bool(value: str | None, default: bool = False) -> bool:
     if value is None:
         return default
     return value.strip().lower() in ("1", "true", "yes", "y", "on")
 
 
-def _parse_int(value: Optional[str], default: int) -> int:
+def _parse_int(value: str | None, default: int) -> int:
     if value is None or value == "":
         return default
     try:
@@ -91,7 +91,7 @@ def _parse_int(value: Optional[str], default: int) -> int:
         return default
 
 
-def find_config_file(project_path: str, explicit: Optional[str] = None) -> Optional[str]:
+def find_config_file(project_path: str, explicit: str | None = None) -> str | None:
     """Find dockpilot.env (canonical) or legacy wizard.env. Returns path or None."""
     if explicit:
         p = explicit if os.path.isabs(explicit) else os.path.join(project_path, explicit)
@@ -112,7 +112,7 @@ def find_config_file(project_path: str, explicit: Optional[str] = None) -> Optio
     return None
 
 
-def load_config_from_env(project_path: str, env_path: Optional[str] = None) -> Config:
+def load_config_from_env(project_path: str, env_path: str | None = None) -> Config:
     """Load config from an env file. Returns defaults if no file found."""
     cfg = Config(project_path=project_path)
     path = find_config_file(project_path, env_path)
@@ -122,7 +122,7 @@ def load_config_from_env(project_path: str, env_path: Optional[str] = None) -> C
     load_dotenv(path, override=True)
 
     # New canonical keys (DOCKPILOT_*) with fallback to legacy (DOCKER_*)
-    def g(*keys: str) -> Optional[str]:
+    def g(*keys: str) -> str | None:
         for k in keys:
             v = os.getenv(k)
             if v is not None and v != "":
@@ -159,7 +159,7 @@ def load_config_from_env(project_path: str, env_path: Optional[str] = None) -> C
     return cfg
 
 
-def config_to_dict(cfg: Config) -> Dict[str, Any]:
+def config_to_dict(cfg: Config) -> dict[str, Any]:
     """Compatibility helper (legacy shape) for gradual migration."""
     return {
         "project_path": cfg.project_path,

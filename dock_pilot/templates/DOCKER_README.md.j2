@@ -11,6 +11,7 @@ Generated for **{{ project_name }}** (Laravel {{ laravel_version or 'unknown' }}
 - `docker/php.ini`, `docker/www.conf`, `docker/xdebug.ini`
 - `docker/entrypoint.sh`
 - `.env.docker.example` (placeholders only; no secrets)
+- `AGENTS.md` + `docs/ai-context/` (AI context layer / infrastructure memory)
 - `Makefile`
 - `.dockerignore`
 - `.gitattributes`
@@ -44,6 +45,15 @@ Generated for **{{ project_name }}** (Laravel {{ laravel_version or 'unknown' }}
 {% endfor %}
 | **Estimated total** | **{{ tuning.total_mb }}** | Must stay <= {{ memory_budget_mb }}MB |
 
+Estimated CPU: **{{ total_vcpu }} vCPU** across the stack (guidance, not a hard container limit).
+
+| Service | vCPU |
+|---|---:|
+| app | {{ cpu_estimates.get('app', 0.25) if cpu_estimates else 0.25 }}
+{% for name, value in cpu_estimates.items() if name != 'app' %}
+| {{ name }} | {{ value }}
+{% endfor %}
+
 ## First-run (dev)
 
 1. Copy env: `cp .env.docker.example .env.docker`
@@ -66,7 +76,8 @@ Windows (PowerShell, no make required): use the same `docker compose ...` comman
 
 ## Notes
 
-- Generated on a Windows host: scripts are LF-normalized; see `.gitattributes`.
+- Generated on a Windows host: scripts are LF-normalized; see `.gitattributes`. Bind mounts use forward slashes.
+- AI agents should read `AGENTS.md` and `docs/ai-context/` before changing infrastructure.
 - If you use Vite dev server, set `server.host`/HMR host appropriately for Docker.
 - Scheduler uses `schedule:work` (no cron daemon inside container).
 {% if runtime == 'octane' %}

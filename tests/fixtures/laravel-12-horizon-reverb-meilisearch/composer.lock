@@ -1,0 +1,53 @@
+{
+  "_readme": [
+    "fixture"
+  ],
+  "content-hash": "fixture12",
+  "packages": [
+    {
+      "name": "laravel/framework",
+      "version": "v12.0.1",
+      "require": {
+        "php": "^8.2",
+        "ext-ctype": "*",
+        "ext-filter": "*",
+        "ext-mbstring": "*",
+        "ext-session": "*",
+        "ext-tokenizer": "*"
+      }
+    },
+    {
+      "name": "laravel/horizon",
+      "version": "v5.29.0",
+      "require": {
+        "php": "^8.1",
+        "ext-pcntl": "*",
+        "ext-posix": "*"
+      }
+    },
+    {
+      "name": "laravel/reverb",
+      "version": "v1.4.0",
+      "require": {
+        "php": "^8.2"
+      }
+    },
+    {
+      "name": "laravel/scout",
+      "version": "v10.11.0",
+      "require": {
+        "php": "^8.0"
+      }
+    },
+    {
+      "name": "meilisearch/meilisearch-php",
+      "version": "v1.10.0",
+      "require": {
+        "php": "^7.4 || ^8.0",
+        "ext-json": "*"
+      }
+    }
+  ],
+  "packages-dev": [],
+  "platform": {}
+}
